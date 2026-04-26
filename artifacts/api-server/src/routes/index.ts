@@ -6,6 +6,7 @@ import foundationRouter from "./foundation";
 import dailyRouter from "./daily";
 import calendarRouter from "./calendar";
 import locationsRouter from "./locations";
+import adminFoundationAuditsRouter from "./adminFoundationAudits";
 
 const router: IRouter = Router();
 
@@ -16,6 +17,11 @@ router.use(foundationRouter);
 router.use(dailyRouter);
 router.use(calendarRouter);
 router.use(locationsRouter);
+// Operator-only triage surface for the Foundation audit pipeline. Gated by
+// requireAuth + requireOperator inside the router; safe to mount in every
+// environment because non-operator requests get a 403/503 long before any
+// audit data is touched.
+router.use(adminFoundationAuditsRouter);
 
 // Dev-only Foundation Reading audit smoke endpoint. Belt-and-suspenders gating:
 // requires BOTH NODE_ENV !== "production" AND an explicit ENABLE_DEV_AUDIT

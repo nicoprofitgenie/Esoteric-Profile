@@ -10,8 +10,10 @@ import { computeInsightsForProfile } from "./insights";
 import {
   generateFoundationReading,
   refreshForwardSections,
+  FoundationQualityGateError,
   type FoundationSections,
 } from "./foundation/generate";
+import type { FoundationAuditReport } from "./foundation/audit";
 import { logger } from "./logger";
 
 export interface FoundationPayload {
@@ -72,6 +74,54 @@ async function persistGenerating(profile: Profile): Promise<void> {
     });
 }
 
+/**
+ * Pull the audit-surface fields out of a generation result (success path) so
+ * the operator triage UI can show pass/fail, retried, attempt count, and the
+ * full structured audit (forbidden hits, advisories, per-section word counts)
+ * without having to refetch from the LLM.
+ */
+function auditFieldsForSuccess(result: {
+  audit: FoundationAuditReport;
+  retried: boolean;
+  attempts: { phase: "first" | "retry" }[];
+}): {
+  auditReport: FoundationAuditReport;
+  retried: boolean;
+  attemptCount: number;
+} {
+  return {
+    auditReport: result.audit,
+    retried: result.retried,
+    attemptCount: result.attempts.length,
+  };
+}
+
+/**
+ * Pull the same audit-surface fields out of a thrown error. For
+ * `FoundationQualityGateError` we have the full audit + attempt trail
+ * (including `audit.totalWordCount`, which is the only honest word count
+ * available for a rejected reading); for any other thrown error
+ * (Anthropic outage, parse exception not caught by the lenient parser,
+ * etc.) we fall back to nulls / zeros so operators can at least see the
+ * row + the error message.
+ */
+function auditFieldsForFailure(err: unknown): {
+  auditReport: FoundationAuditReport | null;
+  retried: boolean;
+  attemptCount: number;
+  wordCount: number;
+} {
+  if (err instanceof FoundationQualityGateError) {
+    return {
+      auditReport: err.audit,
+      retried: err.retried,
+      attemptCount: err.attempts.length,
+      wordCount: err.audit.totalWordCount,
+    };
+  }
+  return { auditReport: null, retried: false, attemptCount: 0, wordCount: 0 };
+}
+
 async function runFullGeneration(profile: Profile): Promise<void> {
   try {
     const insights = computeInsightsForProfile(profile);
@@ -87,6 +137,7 @@ async function runFullGeneration(profile: Profile): Promise<void> {
       vedic: insights.vedic,
       jungian: insights.jungian,
     });
+    const audit = auditFieldsForSuccess(result);
     await db
       .insert(foundationReadingsTable)
       .values({
@@ -98,6 +149,9 @@ async function runFullGeneration(profile: Profile): Promise<void> {
         model: result.model,
         lastQuarterRef: currentQuarterRef(),
         error: null,
+        auditReport: audit.auditReport,
+        retried: audit.retried,
+        attemptCount: audit.attemptCount,
       })
       .onConflictDoUpdate({
         target: [
@@ -111,10 +165,14 @@ async function runFullGeneration(profile: Profile): Promise<void> {
           model: result.model,
           lastQuarterRef: currentQuarterRef(),
           error: null,
+          auditReport: audit.auditReport,
+          retried: audit.retried,
+          attemptCount: audit.attemptCount,
         },
       });
   } catch (err) {
     logger.error({ err }, "Foundation generation failed");
+    const audit = auditFieldsForFailure(err);
     await db
       .insert(foundationReadingsTable)
       .values({
@@ -122,8 +180,16 @@ async function runFullGeneration(profile: Profile): Promise<void> {
         chartHash: profile.chartHash,
         status: "error",
         sections: {} as Record<string, string>,
-        wordCount: 0,
+        // For gate failures we still know the word count (the audit
+        // ran on the rejected text); preserving it lets the operator
+        // triage list show e.g. "4,200 words — under min" instead of
+        // a misleading "0 words". Non-gate failures (Anthropic outage,
+        // etc.) fall through to 0 because there is no honest count.
+        wordCount: audit.wordCount,
         error: (err as Error).message,
+        auditReport: audit.auditReport,
+        retried: audit.retried,
+        attemptCount: audit.attemptCount,
       })
       .onConflictDoUpdate({
         target: [
@@ -132,7 +198,14 @@ async function runFullGeneration(profile: Profile): Promise<void> {
         ],
         set: {
           status: "error",
+          // Mirror the insert so a regeneration that fails after a
+          // prior ready row replaces the stale prior wordCount with
+          // the new (failed) attempt's count, not leaves it dangling.
+          wordCount: audit.wordCount,
           error: (err as Error).message,
+          auditReport: audit.auditReport,
+          retried: audit.retried,
+          attemptCount: audit.attemptCount,
         },
       });
   }
