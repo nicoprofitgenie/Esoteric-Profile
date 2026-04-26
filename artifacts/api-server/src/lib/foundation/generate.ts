@@ -15,6 +15,10 @@ import { logger } from "../logger";
 
 export const FOUNDATION_MODEL = "claude-sonnet-4-5";
 
+/** PRD reading length envelope. Hard-rejected outside this range. */
+export const FOUNDATION_MIN_WORDS = 5000;
+export const FOUNDATION_MAX_WORDS = 6500;
+
 export type FoundationSections = Record<FoundationSectionKey, string>;
 
 export interface FoundationGenerationResult {
@@ -31,6 +35,22 @@ interface VoiceGateReport {
   retried: boolean;
   forbiddenHits: { phrase: string; sectionKey: FoundationSectionKey }[];
   uncitedSectionKeys: FoundationSectionKey[];
+}
+
+/** Thrown when a generation cannot satisfy the PRD voice / length gate after
+ *  the single allowed retry. The caller should persist `status="error"` so the
+ *  user sees a clear failure rather than a degraded reading. */
+export class FoundationQualityGateError extends Error {
+  readonly reasons: string[];
+  readonly wordCount: number;
+  constructor(reasons: string[], wordCount: number) {
+    super(
+      `Foundation reading rejected by quality gate after retry: ${reasons.join(" | ")}`,
+    );
+    this.name = "FoundationQualityGateError";
+    this.reasons = reasons;
+    this.wordCount = wordCount;
+  }
 }
 
 function extractJson(text: string): string {
@@ -153,6 +173,16 @@ function parseFullSections(rawText: string): FoundationSections {
   return parsed as FoundationSections;
 }
 
+function wordCountReason(words: number): string | null {
+  if (words < FOUNDATION_MIN_WORDS) {
+    return `Reading is ${words} words; PRD requires at least ${FOUNDATION_MIN_WORDS} (target ${FOUNDATION_MIN_WORDS}–${FOUNDATION_MAX_WORDS}). Expand sections that feel sparse — especially convergenceMap, fourPillarsStrategy, and forwardCalendar — without adding filler.`;
+  }
+  if (words > FOUNDATION_MAX_WORDS) {
+    return `Reading is ${words} words; PRD caps at ${FOUNDATION_MAX_WORDS}. Tighten by removing repeated framings between sections — keep all citations.`;
+  }
+  return null;
+}
+
 export async function generateFoundationReading(
   inputs: FoundationInputs,
 ): Promise<FoundationGenerationResult> {
@@ -160,12 +190,20 @@ export async function generateFoundationReading(
   const firstText = await callAnthropic(FOUNDATION_SYSTEM_PROMPT, userPrompt);
   let sections = parseFullSections(firstText);
   let gate = evaluateVoiceGate(sections);
+  let words = countWords(sections);
+  const firstWordReason = wordCountReason(words);
 
-  if (!gate.passed) {
+  if (!gate.passed || firstWordReason) {
     const reasons = reasonsFromGate(gate);
+    if (firstWordReason) reasons.push(firstWordReason);
     logger.warn(
-      { reasons, forbiddenHits: gate.forbiddenHits, uncited: gate.uncitedSectionKeys },
-      "Foundation reading failed voice gate; retrying once with feedback",
+      {
+        reasons,
+        forbiddenHits: gate.forbiddenHits,
+        uncited: gate.uncitedSectionKeys,
+        wordCount: words,
+      },
+      "Foundation reading failed quality gate; retrying once with feedback",
     );
     const retryPrompt = buildFoundationRetryPrompt(inputs, reasons);
     const retryText = await callAnthropic(
@@ -174,20 +212,28 @@ export async function generateFoundationReading(
     );
     sections = parseFullSections(retryText);
     gate = { ...evaluateVoiceGate(sections), retried: true };
-    if (!gate.passed) {
-      logger.warn(
-        {
-          forbiddenHits: gate.forbiddenHits,
-          uncited: gate.uncitedSectionKeys,
-        },
-        "Foundation reading still has voice issues after retry; serving anyway",
-      );
-    }
+    words = countWords(sections);
+  }
+
+  const finalWordReason = wordCountReason(words);
+  if (!gate.passed || finalWordReason) {
+    const reasons = reasonsFromGate(gate);
+    if (finalWordReason) reasons.push(finalWordReason);
+    logger.error(
+      {
+        reasons,
+        forbiddenHits: gate.forbiddenHits,
+        uncited: gate.uncitedSectionKeys,
+        wordCount: words,
+      },
+      "Foundation reading rejected by quality gate after retry",
+    );
+    throw new FoundationQualityGateError(reasons, words);
   }
 
   return {
     sections,
-    wordCount: countWords(sections),
+    wordCount: words,
     model: FOUNDATION_MODEL,
     voiceGate: gate,
   };

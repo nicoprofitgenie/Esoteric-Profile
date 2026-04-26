@@ -23,6 +23,9 @@ import {
   Moon,
   AlertTriangle,
   BookOpen,
+  Sun,
+  Hash,
+  RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -225,7 +228,7 @@ export default function CalendarPage() {
           </span>
         </div>
 
-        <div className="absolute bottom-3 left-3 flex flex-col gap-1 z-10">
+        <div className="absolute bottom-3 left-3 flex flex-wrap gap-1 z-10 max-w-[60%]">
           {day.sacredWindows.length > 0 && (
             <div
               className="w-5 h-5 rounded bg-primary/20 text-primary flex items-center justify-center text-[10px] font-bold"
@@ -240,6 +243,38 @@ export default function CalendarPage() {
               title="Eclipse Window"
             >
               <Moon size={12} />
+            </div>
+          )}
+          {/New Moon/i.test(day.lunarPhase) && (
+            <div
+              className="w-5 h-5 rounded bg-slate-700/60 text-slate-200 flex items-center justify-center"
+              title="New Moon"
+            >
+              <Moon size={12} />
+            </div>
+          )}
+          {/Full Moon/i.test(day.lunarPhase) && (
+            <div
+              className="w-5 h-5 rounded bg-amber-200/30 text-amber-100 flex items-center justify-center"
+              title="Full Moon"
+            >
+              <Sun size={12} />
+            </div>
+          )}
+          {day.birthEcho && (
+            <div
+              className="w-5 h-5 rounded bg-emerald-500/20 text-emerald-400 flex items-center justify-center"
+              title={`Birth date echo: ${day.birthEcho}`}
+            >
+              <RotateCcw size={11} />
+            </div>
+          )}
+          {day.compoundHarmonic && (
+            <div
+              className="w-5 h-5 rounded bg-sky-500/20 text-sky-400 flex items-center justify-center"
+              title={`Compound harmonic: ${day.compoundHarmonic}`}
+            >
+              <Hash size={11} />
             </div>
           )}
         </div>
