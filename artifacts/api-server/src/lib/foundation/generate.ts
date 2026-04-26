@@ -11,36 +11,38 @@ import {
   type FoundationSectionKey,
 } from "./prompt";
 import {
-  auditFoundationReading,
-  FOUNDATION_MAX_WORDS,
+  auditFoundationSections,
   FOUNDATION_MIN_WORDS,
+  FOUNDATION_MAX_WORDS,
   type FoundationAuditReport,
-  type FoundationSections,
-  type ForbiddenHit,
 } from "./audit";
 import { logger } from "../logger";
 
 export const FOUNDATION_MODEL = "claude-sonnet-4-5";
 
 export { FOUNDATION_MIN_WORDS, FOUNDATION_MAX_WORDS };
-export type { FoundationSections };
+
+export type FoundationSections = Record<FoundationSectionKey, string>;
+
+/** A single attempt against the model — kept so that callers (the script,
+ *  operator UIs) can persist the full first+retry trail for offline review. */
+export interface FoundationAttempt {
+  phase: "first" | "retry";
+  audit: FoundationAuditReport;
+  parseError: string | null;
+  sections: Partial<FoundationSections>;
+}
 
 export interface FoundationGenerationResult {
   sections: FoundationSections;
   wordCount: number;
   model: string;
-  voiceGate: VoiceGateReport;
+  audit: FoundationAuditReport;
+  retried: boolean;
+  attempts: FoundationAttempt[];
 }
 
 export type FoundationInputs = FoundationPromptInputs;
-
-export interface VoiceGateReport {
-  passed: boolean;
-  retried: boolean;
-  forbiddenHits: ForbiddenHit[];
-  uncitedSectionKeys: FoundationSectionKey[];
-  audit: FoundationAuditReport;
-}
 
 /** Thrown when a generation cannot satisfy the PRD voice / length gate after
  *  the single allowed retry. The caller should persist `status="error"` so the
@@ -48,13 +50,19 @@ export interface VoiceGateReport {
 export class FoundationQualityGateError extends Error {
   readonly reasons: string[];
   readonly wordCount: number;
-  constructor(reasons: string[], wordCount: number) {
+  readonly audit: FoundationAuditReport;
+  readonly retried: boolean;
+  readonly attempts: FoundationAttempt[];
+  constructor(audit: FoundationAuditReport, attempts: FoundationAttempt[]) {
     super(
-      `Foundation reading rejected by quality gate after retry: ${reasons.join(" | ")}`,
+      `Foundation reading rejected by quality gate after retry: ${audit.reasons.join(" | ")}`,
     );
     this.name = "FoundationQualityGateError";
-    this.reasons = reasons;
-    this.wordCount = wordCount;
+    this.reasons = audit.reasons;
+    this.wordCount = audit.totalWordCount;
+    this.audit = audit;
+    this.attempts = attempts;
+    this.retried = attempts.length > 1;
   }
 }
 
@@ -69,37 +77,16 @@ function extractJson(text: string): string {
   return trimmed;
 }
 
-function gateFromAudit(
-  audit: FoundationAuditReport,
-  retried: boolean,
-): VoiceGateReport {
-  return {
-    passed: audit.forbiddenHits.length === 0 && audit.uncitedSectionKeys.length === 0,
-    retried,
-    forbiddenHits: audit.forbiddenHits,
-    uncitedSectionKeys: audit.uncitedSectionKeys,
-    audit,
-  };
-}
-
 async function callAnthropic(
   systemPrompt: string,
   userPrompt: string,
 ): Promise<string> {
-  // The Foundation Reading is 5,000–6,500 words (max_tokens: 16000). At that
-  // length the underlying Anthropic call routinely runs >90s, and the
-  // non-streaming `messages.create` call can be silently dropped by upstream
-  // proxies / load balancers when the connection idles waiting for the full
-  // response. Streaming keeps the connection active by emitting deltas as
-  // tokens are produced, which both prevents the silent drop and surfaces
-  // real errors as proper rejections instead of empty exits.
-  const stream = anthropic.messages.stream({
+  const message = await anthropic.messages.create({
     model: FOUNDATION_MODEL,
     max_tokens: 16000,
     system: systemPrompt,
     messages: [{ role: "user", content: userPrompt }],
   });
-  const message = await stream.finalMessage();
   const block = message.content[0];
   if (!block || block.type !== "text") {
     throw new Error("Anthropic returned no text content");
@@ -107,44 +94,91 @@ async function callAnthropic(
   return block.text;
 }
 
-function parseFullSections(rawText: string): FoundationSections {
+/**
+ * Parse a raw model response into a (possibly partial) sections object.
+ * Returns the parsed object and a parse-error message — never throws — so
+ * the caller can hand the result straight to the audit module and produce a
+ * structured audit event for malformed output rather than crashing the
+ * generation pipeline.
+ */
+function parseSectionsLenient(rawText: string): {
+  sections: Partial<FoundationSections>;
+  parseError: string | null;
+} {
   const raw = extractJson(rawText);
-  let parsed: Partial<FoundationSections>;
   try {
-    parsed = JSON.parse(raw) as Partial<FoundationSections>;
-  } catch (err) {
-    throw new Error(
-      `Anthropic returned non-JSON response: ${(err as Error).message}`,
-    );
-  }
-  for (const key of FOUNDATION_SECTION_KEYS) {
-    if (typeof parsed[key] !== "string" || !parsed[key]?.trim()) {
-      throw new Error(`Foundation reading missing section: ${key}`);
+    const parsed = JSON.parse(raw) as Partial<FoundationSections>;
+    if (parsed === null || typeof parsed !== "object") {
+      return {
+        sections: {},
+        parseError: `Model returned a JSON value of type ${parsed === null ? "null" : typeof parsed}, expected an object with the nine section keys.`,
+      };
     }
+    return { sections: parsed, parseError: null };
+  } catch (err) {
+    return {
+      sections: {},
+      parseError: `Model returned non-JSON response: ${(err as Error).message}`,
+    };
   }
-  return parsed as FoundationSections;
 }
 
-/** Call Anthropic and parse the JSON response, retrying once with the same
- *  prompt if the model returns malformed JSON. JSON-parse failures appear
- *  to be intermittent — the same prompt usually parses cleanly on the next
- *  attempt — so a single bounded retry is sufficient.
+/**
+ * Audit any model attempt — even an unparseable one. The returned report is
+ * always a fully-shaped FoundationAuditReport (so it can be logged in the
+ * same schema), with `passed: false` and a leading reason describing the
+ * parse failure when the JSON is malformed.
  */
-async function callAndParse(
-  systemPrompt: string,
-  userPrompt: string,
-): Promise<FoundationSections> {
-  const text = await callAnthropic(systemPrompt, userPrompt);
-  try {
-    return parseFullSections(text);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    logger.warn(
-      { error: message },
-      "Foundation reading failed to parse; retrying once with same prompt",
-    );
-    const retryText = await callAnthropic(systemPrompt, userPrompt);
-    return parseFullSections(retryText);
+export function auditAttempt(rawText: string): {
+  sections: Partial<FoundationSections>;
+  audit: FoundationAuditReport;
+  parseError: string | null;
+} {
+  const { sections, parseError } = parseSectionsLenient(rawText);
+  const baseAudit = auditFoundationSections(sections);
+  if (parseError) {
+    return {
+      sections,
+      parseError,
+      audit: {
+        ...baseAudit,
+        passed: false,
+        reasons: [parseError, ...baseAudit.reasons],
+      },
+    };
+  }
+  return { sections, audit: baseAudit, parseError: null };
+}
+
+/**
+ * Always log the structured audit, regardless of pass/fail. This is what the
+ * task means by "An automated audit ... flags forbidden phrases and
+ * word-count violations on every generation": every time we generate, the
+ * full report — pass or fail, advisories included — lands in the log stream
+ * for downstream review.
+ */
+function logAudit(
+  audit: FoundationAuditReport,
+  context: { phase: "first" | "retry"; retried: boolean },
+): void {
+  const payload = {
+    phase: context.phase,
+    retried: context.retried,
+    passed: audit.passed,
+    totalWordCount: audit.totalWordCount,
+    reasons: audit.reasons,
+    advisories: audit.advisories,
+    missingSectionKeys: audit.missingSectionKeys,
+    forbiddenHits: audit.forbiddenHits,
+    uncitedSectionKeys: audit.uncitedSectionKeys,
+    sectionWordCounts: Object.fromEntries(
+      audit.sectionAudits.map((s) => [s.key, s.wordCount]),
+    ),
+  };
+  if (audit.passed) {
+    logger.info(payload, "Foundation audit passed");
+  } else {
+    logger.warn(payload, "Foundation audit failed");
   }
 }
 
@@ -152,44 +186,50 @@ export async function generateFoundationReading(
   inputs: FoundationInputs,
 ): Promise<FoundationGenerationResult> {
   const userPrompt = buildFoundationUserPrompt(inputs);
-  let sections = await callAndParse(FOUNDATION_SYSTEM_PROMPT, userPrompt);
-  let audit = auditFoundationReading(sections);
-  let gate = gateFromAudit(audit, false);
+  const firstText = await callAnthropic(FOUNDATION_SYSTEM_PROMPT, userPrompt);
+  const attempts: FoundationAttempt[] = [];
+  let { sections, audit, parseError } = auditAttempt(firstText);
+  let retried = false;
+  logAudit(audit, { phase: "first", retried });
+  attempts.push({ phase: "first", audit, parseError, sections });
 
   if (!audit.passed) {
     logger.warn(
-      {
-        reasons: audit.reasons,
-        forbiddenHits: audit.forbiddenHits,
-        uncited: audit.uncitedSectionKeys,
-        wordCount: audit.totalWordCount,
-      },
+      { reasons: audit.reasons, parseError },
       "Foundation reading failed quality gate; retrying once with feedback",
     );
     const retryPrompt = buildFoundationRetryPrompt(inputs, audit.reasons);
-    sections = await callAndParse(FOUNDATION_SYSTEM_PROMPT, retryPrompt);
-    audit = auditFoundationReading(sections);
-    gate = gateFromAudit(audit, true);
+    const retryText = await callAnthropic(
+      FOUNDATION_SYSTEM_PROMPT,
+      retryPrompt,
+    );
+    ({ sections, audit, parseError } = auditAttempt(retryText));
+    retried = true;
+    logAudit(audit, { phase: "retry", retried });
+    attempts.push({ phase: "retry", audit, parseError, sections });
   }
 
   if (!audit.passed) {
     logger.error(
       {
         reasons: audit.reasons,
-        forbiddenHits: audit.forbiddenHits,
-        uncited: audit.uncitedSectionKeys,
         wordCount: audit.totalWordCount,
+        parseError,
       },
       "Foundation reading rejected by quality gate after retry",
     );
-    throw new FoundationQualityGateError(audit.reasons, audit.totalWordCount);
+    throw new FoundationQualityGateError(audit, attempts);
   }
 
+  // After a passing audit every section key is present and non-empty (the
+  // audit's `missingSectionKeys` check enforces this), so the cast is safe.
   return {
-    sections,
+    sections: sections as FoundationSections,
     wordCount: audit.totalWordCount,
     model: FOUNDATION_MODEL,
-    voiceGate: gate,
+    audit,
+    retried,
+    attempts,
   };
 }
 
@@ -203,14 +243,20 @@ export async function refreshForwardSections(
 ): Promise<{ sections: FoundationSections; wordCount: number; model: string }> {
   const userPrompt = buildQuarterlyRefreshPrompt(inputs, existingSections);
   const text = await callAnthropic(FOUNDATION_SYSTEM_PROMPT, userPrompt);
-  const raw = extractJson(text);
-  let parsed: Partial<FoundationSections>;
-  try {
-    parsed = JSON.parse(raw) as Partial<FoundationSections>;
-  } catch (err) {
-    throw new Error(
-      `Quarterly refresh returned non-JSON: ${(err as Error).message}`,
+  const { sections: parsed, parseError } = parseSectionsLenient(text);
+  if (parseError) {
+    // Audit the (empty) sections so the failure shows up in the same log
+    // schema as a normal generation failure, then throw.
+    const failAudit = auditFoundationSections({});
+    logAudit(
+      {
+        ...failAudit,
+        passed: false,
+        reasons: [parseError, ...failAudit.reasons],
+      },
+      { phase: "first", retried: false },
     );
+    throw new Error(`Quarterly refresh ${parseError}`);
   }
   for (const key of QUARTERLY_REFRESH_KEYS) {
     if (typeof parsed[key] !== "string" || !parsed[key]?.trim()) {
@@ -221,9 +267,13 @@ export async function refreshForwardSections(
   for (const key of QUARTERLY_REFRESH_KEYS) {
     merged[key] = parsed[key]!;
   }
+  // Audit the merged result so refresh runs are also visible in logs even
+  // though sections 1–7 are canonical and not regenerated.
+  const audit = auditFoundationSections(merged);
+  logAudit(audit, { phase: "first", retried: false });
   return {
     sections: merged,
-    wordCount: auditFoundationReading(merged).totalWordCount,
+    wordCount: audit.totalWordCount,
     model: FOUNDATION_MODEL,
   };
 }

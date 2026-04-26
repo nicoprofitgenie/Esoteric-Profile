@@ -3,18 +3,35 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import esbuildPluginPino from "esbuild-plugin-pino";
-import { rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 
 // Plugins (e.g. 'esbuild-plugin-pino') may use `require` to resolve dependencies
 globalThis.require = createRequire(import.meta.url);
 
 const artifactDir = path.dirname(fileURLToPath(import.meta.url));
+const argv = process.argv.slice(2);
+const SCRIPTS_ONLY = argv.includes("--scripts-only");
+
+async function discoverScriptEntries() {
+  const scriptsDir = path.resolve(artifactDir, "src/scripts");
+  try {
+    const files = await readdir(scriptsDir);
+    return files
+      .filter((f) => f.endsWith(".ts"))
+      .map((f) => path.join(scriptsDir, f));
+  } catch {
+    return [];
+  }
+}
 
 async function buildAll() {
   const distDir = path.resolve(artifactDir, "dist");
   await rm(distDir, { recursive: true, force: true });
 
-  await esbuild({
+  const scriptEntries = await discoverScriptEntries();
+
+  if (!SCRIPTS_ONLY) {
+    await esbuild({
     entryPoints: [path.resolve(artifactDir, "src/index.ts")],
     platform: "node",
     bundle: true,
@@ -117,7 +134,51 @@ globalThis.__filename = __bannerUrl.fileURLToPath(import.meta.url);
 globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
     `,
     },
-  });
+    });
+  }
+
+  if (scriptEntries.length > 0) {
+    await esbuild({
+      entryPoints: scriptEntries,
+      platform: "node",
+      bundle: true,
+      format: "esm",
+      outdir: path.resolve(distDir, "scripts"),
+      outExtension: { ".js": ".mjs" },
+      logLevel: "info",
+      // Mirror the production externals so that scripts share the same
+      // bundling assumptions and any native-module package handled in the
+      // server build is also handled here. Anything not in this list gets
+      // bundled into the script's mjs output.
+      external: [
+        "*.node",
+        "sharp",
+        "better-sqlite3",
+        "sqlite3",
+        "canvas",
+        "pg-native",
+        "playwright",
+        "puppeteer",
+        "puppeteer-core",
+      ],
+      sourcemap: "linked",
+      plugins: [
+        // pino spawns a worker thread for transports; the plugin emits the
+        // worker file alongside the script bundle so logger calls work.
+        esbuildPluginPino({ transports: ["pino-pretty"] }),
+      ],
+      banner: {
+        js: `import { createRequire as __bannerCrReq } from 'node:module';
+import __bannerPath from 'node:path';
+import __bannerUrl from 'node:url';
+
+globalThis.require = __bannerCrReq(import.meta.url);
+globalThis.__filename = __bannerUrl.fileURLToPath(import.meta.url);
+globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
+        `,
+      },
+    });
+  }
 }
 
 buildAll().catch((err) => {

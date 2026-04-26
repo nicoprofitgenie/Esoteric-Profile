@@ -4,35 +4,48 @@ import {
   type FoundationSectionKey,
 } from "./prompt";
 
+/**
+ * The audit module is the single source of truth for all post-generation
+ * quality checks on a Foundation Reading. It is intentionally pure so that:
+ *   - `generate.ts` can call it inside the retry/gate loop,
+ *   - the CLI script (`scripts/auditFoundationSamples.ts`) can run it on real
+ *     model output and write a human-readable report,
+ *   - the `--self-test` mode of that script can verify the audit logic itself
+ *     against hand-crafted fixtures without spending the LLM budget.
+ */
+
+/** Total length envelope from the PRD. */
 export const FOUNDATION_MIN_WORDS = 5000;
 export const FOUNDATION_MAX_WORDS = 6500;
 
-export type FoundationSections = Record<FoundationSectionKey, string>;
+/** Per-section word targets per the SECTION CONTENT BRIEFS in `prompt.ts`. */
+export const SECTION_WORD_TARGETS: Record<FoundationSectionKey, number> = {
+  bigThree: 700,
+  numerologicalCore: 750,
+  humanDesignOS: 750,
+  innerInstrument: 600,
+  shadowProfile: 700,
+  convergenceMap: 600,
+  fourPillarsStrategy: 600,
+  forwardCalendar: 550,
+  practiceSet: 500,
+};
 
-export interface ForbiddenHit {
-  phrase: string;
-  sectionKey: FoundationSectionKey;
-  excerpt: string;
-}
+/**
+ * A section is treated as ADVISORY-out-of-band (warning, not gate failure)
+ * when its word count is outside ±35% of its target. The total-word-count
+ * envelope is the only length check that actually fails the gate.
+ */
+const SECTION_TOLERANCE = 0.35;
 
-export interface SectionAudit {
-  key: FoundationSectionKey;
-  wordCount: number;
-  cited: boolean;
-  forbiddenHits: ForbiddenHit[];
-}
-
-export interface FoundationAuditReport {
-  passed: boolean;
-  totalWordCount: number;
-  wordCountReason: string | null;
-  forbiddenHits: ForbiddenHit[];
-  uncitedSectionKeys: FoundationSectionKey[];
-  sections: SectionAudit[];
-  reasons: string[];
-}
-
-const CITATION_PATTERNS: RegExp[] = [
+/**
+ * Citation regex set — a "citation" is anything that ties a sentence back to
+ * concrete chart data (degree, sign, body, gate/channel, house, HD type,
+ * Vedic faculty, numerology label). Cribbed from the inline list previously
+ * embedded in `generate.ts` and centralised here so the audit script and the
+ * generation gate cannot drift apart.
+ */
+export const CITATION_PATTERNS: RegExp[] = [
   /\b\d{1,2}(\.\d+)?°/,
   /\b(Aries|Taurus|Gemini|Cancer|Leo|Virgo|Libra|Scorpio|Sagittarius|Capricorn|Aquarius|Pisces)\b/i,
   /\b(Sun|Moon|Mercury|Venus|Mars|Jupiter|Saturn|Uranus|Neptune|Pluto|Chiron|Ascendant|Rising|Midheaven|North Node)\b/,
@@ -46,86 +59,134 @@ const CITATION_PATTERNS: RegExp[] = [
   /\b(Birth (number|day|date)|Compound (number|day)|Life Path|Personal (Year|Day)|Personal year)\b/i,
 ];
 
-export function countSectionWords(text: string): number {
+export interface ForbiddenHit {
+  phrase: string;
+  sectionKey: FoundationSectionKey;
+  /** A short surrounding-text excerpt to make manual review easy. */
+  snippet: string;
+}
+
+export interface SectionAudit {
+  key: FoundationSectionKey;
+  present: boolean;
+  wordCount: number;
+  targetWordCount: number;
+  /** True if word count is inside ±35% of target. */
+  withinTolerance: boolean;
+  cited: boolean;
+}
+
+export interface FoundationAuditReport {
+  /**
+   * Hard-pass / hard-fail bit. Mirrors the existing voice gate semantics —
+   * fails on missing sections, forbidden phrases, uncited sections, OR a
+   * total word count outside the 5000–6500 envelope. Per-section length
+   * tolerance is advisory-only and does not flip this bit.
+   */
+  passed: boolean;
+  totalWordCount: number;
+  /** Strings suitable for feeding back into the model's retry prompt. */
+  reasons: string[];
+  /** Strings worth flagging for human review but NOT gate-failing. */
+  advisories: string[];
+  missingSectionKeys: FoundationSectionKey[];
+  forbiddenHits: ForbiddenHit[];
+  uncitedSectionKeys: FoundationSectionKey[];
+  sectionAudits: SectionAudit[];
+}
+
+function countWords(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
 
-export function totalWordCount(sections: FoundationSections): number {
-  return FOUNDATION_SECTION_KEYS.reduce(
-    (acc, key) => acc + countSectionWords(sections[key] ?? ""),
-    0,
-  );
-}
-
-function findForbiddenHits(
-  key: FoundationSectionKey,
-  text: string,
-): ForbiddenHit[] {
-  const hits: ForbiddenHit[] = [];
-  const lower = text.toLowerCase();
-  for (const phrase of FORBIDDEN_PHRASES) {
-    let from = 0;
-    while (true) {
-      const idx = lower.indexOf(phrase, from);
-      if (idx === -1) break;
-      const start = Math.max(0, idx - 30);
-      const end = Math.min(text.length, idx + phrase.length + 30);
-      hits.push({
-        phrase,
-        sectionKey: key,
-        excerpt: text.slice(start, end).replace(/\s+/g, " ").trim(),
-      });
-      from = idx + phrase.length;
-    }
-  }
-  return hits;
-}
-
-function wordCountReason(words: number): string | null {
-  if (words < FOUNDATION_MIN_WORDS) {
-    return `Reading is ${words} words; PRD requires at least ${FOUNDATION_MIN_WORDS} (target ${FOUNDATION_MIN_WORDS}–${FOUNDATION_MAX_WORDS}). Expand sections that feel sparse — especially convergenceMap, fourPillarsStrategy, and forwardCalendar — without adding filler.`;
-  }
-  if (words > FOUNDATION_MAX_WORDS) {
-    return `Reading is ${words} words; PRD caps at ${FOUNDATION_MAX_WORDS}. Tighten by removing repeated framings between sections — keep all citations.`;
-  }
-  return null;
+function snippetFor(text: string, phrase: string): string {
+  const idx = text.toLowerCase().indexOf(phrase);
+  if (idx === -1) return "";
+  const start = Math.max(0, idx - 40);
+  const end = Math.min(text.length, idx + phrase.length + 40);
+  const prefix = start > 0 ? "…" : "";
+  const suffix = end < text.length ? "…" : "";
+  return `${prefix}${text.slice(start, end).replace(/\s+/g, " ")}${suffix}`;
 }
 
 /**
- * Pure auditor for a Foundation Reading. Used both by the in-line voice gate
- * during generation (`generate.ts`) and by the standalone CLI
- * (`scripts/audit-foundation.ts`) so the rules cannot drift between the two.
+ * Run the full quality audit over a (possibly partial) sections object.
+ * Designed to never throw — even if the input is malformed, you get back a
+ * report with `passed: false` and reasons describing what was wrong.
  */
-export function auditFoundationReading(
-  sections: FoundationSections,
+export function auditFoundationSections(
+  sections: Partial<Record<FoundationSectionKey, string>> | null | undefined,
 ): FoundationAuditReport {
-  const sectionAudits: SectionAudit[] = [];
-  const allHits: ForbiddenHit[] = [];
+  const safe = sections ?? {};
+  const missing: FoundationSectionKey[] = [];
+  const forbiddenHits: ForbiddenHit[] = [];
   const uncited: FoundationSectionKey[] = [];
+  const sectionAudits: SectionAudit[] = [];
+
+  let totalWordCount = 0;
 
   for (const key of FOUNDATION_SECTION_KEYS) {
-    const text = sections[key] ?? "";
-    const wc = countSectionWords(text);
-    const hits = findForbiddenHits(key, text);
+    const raw = safe[key];
+    const text = typeof raw === "string" ? raw : "";
+    const present = text.trim().length > 0;
+    const words = present ? countWords(text) : 0;
+    totalWordCount += words;
+
+    if (!present) {
+      missing.push(key);
+      sectionAudits.push({
+        key,
+        present: false,
+        wordCount: 0,
+        targetWordCount: SECTION_WORD_TARGETS[key],
+        withinTolerance: false,
+        cited: false,
+      });
+      continue;
+    }
+
+    const lower = text.toLowerCase();
+    for (const phrase of FORBIDDEN_PHRASES) {
+      // Match the lowercased phrase but also catch case-mixed occurrences;
+      // the snippet extractor handles indexing on the lowercased copy.
+      if (lower.includes(phrase)) {
+        forbiddenHits.push({
+          phrase,
+          sectionKey: key,
+          snippet: snippetFor(text, phrase),
+        });
+      }
+    }
+
     const cited = CITATION_PATTERNS.some((re) => re.test(text));
     if (!cited) uncited.push(key);
-    allHits.push(...hits);
+
+    const target = SECTION_WORD_TARGETS[key];
+    const min = Math.floor(target * (1 - SECTION_TOLERANCE));
+    const max = Math.ceil(target * (1 + SECTION_TOLERANCE));
+    const withinTolerance = words >= min && words <= max;
+
     sectionAudits.push({
       key,
-      wordCount: wc,
+      present: true,
+      wordCount: words,
+      targetWordCount: target,
+      withinTolerance,
       cited,
-      forbiddenHits: hits,
     });
   }
 
-  const total = sectionAudits.reduce((acc, s) => acc + s.wordCount, 0);
-  const wcReason = wordCountReason(total);
-  const passed = allHits.length === 0 && uncited.length === 0 && !wcReason;
-
   const reasons: string[] = [];
-  if (allHits.length > 0) {
+  const advisories: string[] = [];
+
+  if (missing.length > 0) {
     reasons.push(
-      `Forbidden phrases found: ${allHits
+      `Missing or empty sections: ${missing.join(", ")}. Every one of the nine keys must be a non-empty string.`,
+    );
+  }
+  if (forbiddenHits.length > 0) {
+    reasons.push(
+      `Forbidden phrases found: ${forbiddenHits
         .map((h) => `"${h.phrase}" in ${h.sectionKey}`)
         .join("; ")}`,
     );
@@ -135,44 +196,69 @@ export function auditFoundationReading(
       `Sections without any specific placement / number / gate citation: ${uncited.join(", ")}`,
     );
   }
-  if (wcReason) reasons.push(wcReason);
+  if (totalWordCount < FOUNDATION_MIN_WORDS) {
+    reasons.push(
+      `Reading is ${totalWordCount} words; PRD requires at least ${FOUNDATION_MIN_WORDS} (target ${FOUNDATION_MIN_WORDS}–${FOUNDATION_MAX_WORDS}). Expand sections that feel sparse — especially convergenceMap, fourPillarsStrategy, and forwardCalendar — without adding filler.`,
+    );
+  } else if (totalWordCount > FOUNDATION_MAX_WORDS) {
+    reasons.push(
+      `Reading is ${totalWordCount} words; PRD caps at ${FOUNDATION_MAX_WORDS}. Tighten by removing repeated framings between sections — keep all citations.`,
+    );
+  }
+
+  for (const audit of sectionAudits) {
+    if (audit.present && !audit.withinTolerance) {
+      advisories.push(
+        `Section ${audit.key} is ${audit.wordCount} words; target is ~${audit.targetWordCount} (±${Math.round(SECTION_TOLERANCE * 100)}%).`,
+      );
+    }
+  }
 
   return {
-    passed,
-    totalWordCount: total,
-    wordCountReason: wcReason,
-    forbiddenHits: allHits,
-    uncitedSectionKeys: uncited,
-    sections: sectionAudits,
+    passed: reasons.length === 0,
+    totalWordCount,
     reasons,
+    advisories,
+    missingSectionKeys: missing,
+    forbiddenHits,
+    uncitedSectionKeys: uncited,
+    sectionAudits,
   };
 }
 
+/**
+ * Pretty-print an audit report as a single multi-line string. Used by the
+ * sample-profile audit script and useful from a REPL.
+ */
 export function formatAuditReport(report: FoundationAuditReport): string {
   const lines: string[] = [];
   lines.push(
-    `Foundation Reading audit — ${report.passed ? "PASS" : "FAIL"} (${report.totalWordCount} words; envelope ${FOUNDATION_MIN_WORDS}–${FOUNDATION_MAX_WORDS})`,
+    `Foundation audit — ${report.passed ? "PASS" : "FAIL"} (total ${report.totalWordCount} words)`,
   );
-  lines.push("");
-  lines.push("Per-section breakdown:");
-  for (const s of report.sections) {
-    const flag = s.cited ? "✓" : "✗ uncited";
-    const fb =
-      s.forbiddenHits.length > 0
-        ? ` ✗ forbidden: ${s.forbiddenHits.map((h) => `"${h.phrase}"`).join(", ")}`
-        : "";
-    lines.push(`  - ${s.key.padEnd(22)} ${String(s.wordCount).padStart(5)}w  ${flag}${fb}`);
+  if (report.reasons.length > 0) {
+    lines.push("  Gate failures:");
+    for (const r of report.reasons) lines.push(`    - ${r}`);
+  }
+  if (report.advisories.length > 0) {
+    lines.push("  Advisories (length tolerance):");
+    for (const a of report.advisories) lines.push(`    - ${a}`);
   }
   if (report.forbiddenHits.length > 0) {
-    lines.push("");
-    lines.push("Forbidden-phrase excerpts:");
+    lines.push("  Forbidden-phrase snippets:");
     for (const h of report.forbiddenHits) {
-      lines.push(`  - [${h.sectionKey}] "${h.phrase}" → …${h.excerpt}…`);
+      lines.push(`    [${h.sectionKey}] "${h.phrase}" → ${h.snippet}`);
     }
   }
-  if (report.wordCountReason) {
-    lines.push("");
-    lines.push(`Word-count issue: ${report.wordCountReason}`);
+  lines.push("  Sections:");
+  for (const s of report.sectionAudits) {
+    const marks: string[] = [];
+    if (!s.present) marks.push("MISSING");
+    if (s.present && !s.cited) marks.push("UNCITED");
+    if (s.present && !s.withinTolerance) marks.push("LEN");
+    const mark = marks.length > 0 ? ` [${marks.join(",")}]` : "";
+    lines.push(
+      `    - ${s.key}: ${s.wordCount}w (target ~${s.targetWordCount})${mark}`,
+    );
   }
   return lines.join("\n");
 }

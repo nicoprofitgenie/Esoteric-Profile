@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { Router, type IRouter } from "express";
 
-import { auditFoundationReading, formatAuditReport } from "../lib/foundation/audit";
+import { auditFoundationSections, formatAuditReport } from "../lib/foundation/audit";
 import { generateFoundationReading } from "../lib/foundation/generate";
 import { computeInsightsForProfile } from "../lib/insights";
 import { logger } from "../lib/logger";
@@ -135,7 +135,7 @@ router.post("/dev/audit-foundation", async (req, res) => {
         });
         // Re-run the standalone auditor so the saved report reflects exactly
         // what `pnpm run audit:foundation -- --file …` would produce.
-        const audit = auditFoundationReading(result.sections);
+        const audit = auditFoundationSections(result.sections);
         const elapsedMs = Date.now() - t0;
 
         await writeFile(
@@ -154,10 +154,10 @@ router.post("/dev/audit-foundation", async (req, res) => {
               wordCount: result.wordCount,
               model: result.model,
               voiceGate: {
-                passed: result.voiceGate.passed,
-                retried: result.voiceGate.retried,
-                forbiddenHits: result.voiceGate.forbiddenHits.length,
-                uncitedSections: result.voiceGate.uncitedSectionKeys.length,
+                passed: result.audit.passed,
+                retried: result.retried,
+                forbiddenHits: result.audit.forbiddenHits.length,
+                uncitedSections: result.audit.uncitedSectionKeys.length,
               },
               audit: {
                 totalWordCount: audit.totalWordCount,
@@ -174,10 +174,10 @@ router.post("/dev/audit-foundation", async (req, res) => {
         completed.push({
           label,
           wordCount: result.wordCount,
-          passed: result.voiceGate.passed,
-          retried: result.voiceGate.retried,
-          forbiddenHits: result.voiceGate.forbiddenHits.length,
-          uncitedSections: result.voiceGate.uncitedSectionKeys.length,
+          passed: result.audit.passed,
+          retried: result.retried,
+          forbiddenHits: result.audit.forbiddenHits.length,
+          uncitedSections: result.audit.uncitedSectionKeys.length,
           elapsedMs,
         });
         logger.info(

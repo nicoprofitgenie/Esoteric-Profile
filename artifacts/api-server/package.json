@@ -6,10 +6,11 @@
   "scripts": {
     "dev": "export NODE_ENV=development && pnpm run build && pnpm run start",
     "build": "node ./build.mjs",
+    "build:scripts": "node ./build.mjs --scripts-only",
     "start": "node --enable-source-maps ./dist/index.mjs",
+    "audit:foundation": "pnpm run build:scripts && node --enable-source-maps ./dist/scripts/auditFoundationSamples.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "postinstall": "node ./scripts/patch-astronomy-engine.mjs",
-    "audit:foundation": "node ./scripts/patch-astronomy-engine.mjs && tsx src/scripts/audit-foundation.ts"
+    "postinstall": "node ./scripts/patch-astronomy-engine.mjs"
   },
   "dependencies": {
     "@clerk/express": "^1.7.10",
@@ -37,7 +38,6 @@
     "esbuild": "^0.27.3",
     "esbuild-plugin-pino": "^2.3.3",
     "pino-pretty": "^13",
-    "thread-stream": "3.1.0",
-    "tsx": "^4.21.0"
+    "thread-stream": "3.1.0"
   }
 }

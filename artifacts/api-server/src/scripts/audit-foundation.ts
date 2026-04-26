@@ -24,10 +24,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
-  auditFoundationReading,
+  auditFoundationSections,
   formatAuditReport,
-  type FoundationSections,
 } from "../lib/foundation/audit";
+import type { FoundationSections } from "../lib/foundation/generate";
 import { FOUNDATION_SECTION_KEYS } from "../lib/foundation/prompt";
 import { computeInsightsForProfile } from "../lib/insights";
 import { SAMPLE_PROFILES } from "./sampleProfiles";
@@ -152,7 +152,7 @@ async function generateAndSave(
     const file = path.join(outDir, `${label}.json`);
     await writeFile(file, JSON.stringify(result.sections, null, 2), "utf8");
     process.stdout.write(
-      `  ✓ ${result.wordCount} words in ${elapsed}s${result.voiceGate.retried ? " (after 1 retry)" : ""} → ${file}\n`,
+      `  ✓ ${result.wordCount} words in ${elapsed}s${result.retried ? " (after 1 retry)" : ""} → ${file}\n`,
     );
     results.push({ label, file, sections: result.sections });
   }
@@ -177,7 +177,7 @@ async function main(): Promise<void> {
 
   let allPassed = true;
   for (const item of items) {
-    const audit = auditFoundationReading(item.sections);
+    const audit = auditFoundationSections(item.sections);
     const banner = `\n=== ${item.label} (${item.file}) ===`;
     process.stdout.write(`${banner}\n${formatAuditReport(audit)}\n`);
     if (!audit.passed) allPassed = false;
