@@ -97,7 +97,9 @@ SECTION CONTENT BRIEFS (you must execute each):
 
 LENGTH BUDGET: 5,000–6,500 words total across the nine sections. You will be measured.
 
-CRITICAL: A single JSON object. No prose before or after. No code fences.`;
+CRITICAL: A single JSON object. No prose before or after. No code fences.
+
+JSON STRING DISCIPLINE: Every section value is one JSON string. Inside that string, escape every literal double-quote as \\" and every newline as \\n. A raw unescaped " or raw line break inside a value will break parsing and the reading will be rejected. Em-dashes, smart quotes, parentheses, and Unicode characters are fine and need no escaping.`;
 
 export interface FoundationPromptInputs {
   dailyName: string;
@@ -234,6 +236,10 @@ export function buildFoundationRetryPrompt(
   reasons: string[],
 ): string {
   const data = buildDataBlock(args);
+  const noTimeNote = !args.birthHasTime
+    ? `
+- Birth time is unknown for this person, which removes Rising sign and house placements. Compensate by going DEEPER into Sun, Moon, the planetary placements you do have, the numerological core, the Human Design type/profile, the Antahkarana faculties, and the shadow material. Do not let the missing data shorten the reading — write to the full 5,000–6,500 word target.`
+    : "";
   return `${data}
 
 Your previous attempt FAILED the voice quality gate for the following reasons:
@@ -242,7 +248,11 @@ ${reasons.map((r) => `- ${r}`).join("\n")}
 Rewrite the entire nine-section reading. This time:
 - Remove every forbidden phrase listed in the system instructions.
 - Ensure every substantive claim cites a specific placement, number, gate, or center from the data above.
-- Keep the warm-but-direct, grounded literary voice.
+- Keep the warm-but-direct, grounded literary voice.${noTimeNote}
+
+JSON DISCIPLINE (the parser is strict):
+- Output a single JSON object with exactly the nine schema keys, nothing else — no preamble, no postscript, no code fences.
+- Inside every section value, escape every literal double-quote as \\" and every newline as \\n. Em-dashes, smart quotes, and parentheses are fine; raw unescaped " or raw line breaks inside a value will break parsing and the reading will be rejected.
 
 Return strict JSON only.`;
 }

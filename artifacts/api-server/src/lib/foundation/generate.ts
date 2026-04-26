@@ -3,7 +3,6 @@ import { anthropic } from "@workspace/integrations-anthropic-ai";
 import {
   FOUNDATION_SYSTEM_PROMPT,
   FOUNDATION_SECTION_KEYS,
-  FORBIDDEN_PHRASES,
   QUARTERLY_REFRESH_KEYS,
   buildFoundationUserPrompt,
   buildFoundationRetryPrompt,
@@ -11,15 +10,20 @@ import {
   type FoundationPromptInputs,
   type FoundationSectionKey,
 } from "./prompt";
+import {
+  auditFoundationReading,
+  FOUNDATION_MAX_WORDS,
+  FOUNDATION_MIN_WORDS,
+  type FoundationAuditReport,
+  type FoundationSections,
+  type ForbiddenHit,
+} from "./audit";
 import { logger } from "../logger";
 
 export const FOUNDATION_MODEL = "claude-sonnet-4-5";
 
-/** PRD reading length envelope. Hard-rejected outside this range. */
-export const FOUNDATION_MIN_WORDS = 5000;
-export const FOUNDATION_MAX_WORDS = 6500;
-
-export type FoundationSections = Record<FoundationSectionKey, string>;
+export { FOUNDATION_MIN_WORDS, FOUNDATION_MAX_WORDS };
+export type { FoundationSections };
 
 export interface FoundationGenerationResult {
   sections: FoundationSections;
@@ -30,11 +34,12 @@ export interface FoundationGenerationResult {
 
 export type FoundationInputs = FoundationPromptInputs;
 
-interface VoiceGateReport {
+export interface VoiceGateReport {
   passed: boolean;
   retried: boolean;
-  forbiddenHits: { phrase: string; sectionKey: FoundationSectionKey }[];
+  forbiddenHits: ForbiddenHit[];
   uncitedSectionKeys: FoundationSectionKey[];
+  audit: FoundationAuditReport;
 }
 
 /** Thrown when a generation cannot satisfy the PRD voice / length gate after
@@ -64,90 +69,37 @@ function extractJson(text: string): string {
   return trimmed;
 }
 
-function countWords(sections: Record<string, string>): number {
-  return Object.values(sections).reduce(
-    (acc, text) => acc + text.trim().split(/\s+/).filter(Boolean).length,
-    0,
-  );
-}
-
-/**
- * Regex catching at-least-one citation per section. A "citation" is any of:
- *   - "<degree>° <Sign>"  (e.g. "12.4° Scorpio")
- *   - a Sign name in any section
- *   - "Channel 34-20" / "Gate 34"
- *   - "<n>th house" / "house n"
- *   - a single bare digit referring to numerology (Birth number 8, etc.)
- *   - the word "House", "Center", "Profile", "Strategy", "Authority"
- *
- * The intent is not strict parsing — it is to ensure the writer didn't drift
- * into pure platitude on a section.
- */
-const CITATION_PATTERNS: RegExp[] = [
-  /\b\d{1,2}(\.\d+)?°/,
-  /\b(Aries|Taurus|Gemini|Cancer|Leo|Virgo|Libra|Scorpio|Sagittarius|Capricorn|Aquarius|Pisces)\b/i,
-  /\b(Sun|Moon|Mercury|Venus|Mars|Jupiter|Saturn|Uranus|Neptune|Pluto|Chiron|Ascendant|Rising|Midheaven|North Node)\b/,
-  /\b(Channel|Gate)\s+\d/i,
-  /\b\d{1,2}(st|nd|rd|th)\s+house\b/i,
-  /\bhouse\s+\d{1,2}\b/i,
-  /\b(Manas|Buddhi|Ahamkara|Chitta|Nakshatra|Tithi)\b/,
-  /\b(Manifestor|Generator|Manifesting Generator|Projector|Reflector)\b/,
-  /\b(Sacral|Splenic|Emotional|Lunar) Authority\b/i,
-  /\b(open|defined)\s+(Throat|Head|Ajna|Heart|G|Ego|Sacral|Spleen|Solar Plexus|Root)\s+center\b/i,
-  /\b(Birth (number|day|date)|Compound (number|day)|Life Path|Personal (Year|Day)|Personal year)\b/i,
-];
-
-function evaluateVoiceGate(sections: FoundationSections): VoiceGateReport {
-  const forbiddenHits: { phrase: string; sectionKey: FoundationSectionKey }[] =
-    [];
-  const uncited: FoundationSectionKey[] = [];
-
-  for (const key of FOUNDATION_SECTION_KEYS) {
-    const text = sections[key] ?? "";
-    const lower = text.toLowerCase();
-    for (const phrase of FORBIDDEN_PHRASES) {
-      if (lower.includes(phrase)) {
-        forbiddenHits.push({ phrase, sectionKey: key });
-      }
-    }
-    const cited = CITATION_PATTERNS.some((re) => re.test(text));
-    if (!cited) uncited.push(key);
-  }
+function gateFromAudit(
+  audit: FoundationAuditReport,
+  retried: boolean,
+): VoiceGateReport {
   return {
-    passed: forbiddenHits.length === 0 && uncited.length === 0,
-    retried: false,
-    forbiddenHits,
-    uncitedSectionKeys: uncited,
+    passed: audit.forbiddenHits.length === 0 && audit.uncitedSectionKeys.length === 0,
+    retried,
+    forbiddenHits: audit.forbiddenHits,
+    uncitedSectionKeys: audit.uncitedSectionKeys,
+    audit,
   };
-}
-
-function reasonsFromGate(report: VoiceGateReport): string[] {
-  const out: string[] = [];
-  if (report.forbiddenHits.length > 0) {
-    out.push(
-      `Forbidden phrases found: ${report.forbiddenHits
-        .map((h) => `"${h.phrase}" in ${h.sectionKey}`)
-        .join("; ")}`,
-    );
-  }
-  if (report.uncitedSectionKeys.length > 0) {
-    out.push(
-      `Sections without any specific placement / number / gate citation: ${report.uncitedSectionKeys.join(", ")}`,
-    );
-  }
-  return out;
 }
 
 async function callAnthropic(
   systemPrompt: string,
   userPrompt: string,
 ): Promise<string> {
-  const message = await anthropic.messages.create({
+  // The Foundation Reading is 5,000–6,500 words (max_tokens: 16000). At that
+  // length the underlying Anthropic call routinely runs >90s, and the
+  // non-streaming `messages.create` call can be silently dropped by upstream
+  // proxies / load balancers when the connection idles waiting for the full
+  // response. Streaming keeps the connection active by emitting deltas as
+  // tokens are produced, which both prevents the silent drop and surfaces
+  // real errors as proper rejections instead of empty exits.
+  const stream = anthropic.messages.stream({
     model: FOUNDATION_MODEL,
     max_tokens: 16000,
     system: systemPrompt,
     messages: [{ role: "user", content: userPrompt }],
   });
+  const message = await stream.finalMessage();
   const block = message.content[0];
   if (!block || block.type !== "text") {
     throw new Error("Anthropic returned no text content");
@@ -173,67 +125,69 @@ function parseFullSections(rawText: string): FoundationSections {
   return parsed as FoundationSections;
 }
 
-function wordCountReason(words: number): string | null {
-  if (words < FOUNDATION_MIN_WORDS) {
-    return `Reading is ${words} words; PRD requires at least ${FOUNDATION_MIN_WORDS} (target ${FOUNDATION_MIN_WORDS}–${FOUNDATION_MAX_WORDS}). Expand sections that feel sparse — especially convergenceMap, fourPillarsStrategy, and forwardCalendar — without adding filler.`;
+/** Call Anthropic and parse the JSON response, retrying once with the same
+ *  prompt if the model returns malformed JSON. JSON-parse failures appear
+ *  to be intermittent — the same prompt usually parses cleanly on the next
+ *  attempt — so a single bounded retry is sufficient.
+ */
+async function callAndParse(
+  systemPrompt: string,
+  userPrompt: string,
+): Promise<FoundationSections> {
+  const text = await callAnthropic(systemPrompt, userPrompt);
+  try {
+    return parseFullSections(text);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.warn(
+      { error: message },
+      "Foundation reading failed to parse; retrying once with same prompt",
+    );
+    const retryText = await callAnthropic(systemPrompt, userPrompt);
+    return parseFullSections(retryText);
   }
-  if (words > FOUNDATION_MAX_WORDS) {
-    return `Reading is ${words} words; PRD caps at ${FOUNDATION_MAX_WORDS}. Tighten by removing repeated framings between sections — keep all citations.`;
-  }
-  return null;
 }
 
 export async function generateFoundationReading(
   inputs: FoundationInputs,
 ): Promise<FoundationGenerationResult> {
   const userPrompt = buildFoundationUserPrompt(inputs);
-  const firstText = await callAnthropic(FOUNDATION_SYSTEM_PROMPT, userPrompt);
-  let sections = parseFullSections(firstText);
-  let gate = evaluateVoiceGate(sections);
-  let words = countWords(sections);
-  const firstWordReason = wordCountReason(words);
+  let sections = await callAndParse(FOUNDATION_SYSTEM_PROMPT, userPrompt);
+  let audit = auditFoundationReading(sections);
+  let gate = gateFromAudit(audit, false);
 
-  if (!gate.passed || firstWordReason) {
-    const reasons = reasonsFromGate(gate);
-    if (firstWordReason) reasons.push(firstWordReason);
+  if (!audit.passed) {
     logger.warn(
       {
-        reasons,
-        forbiddenHits: gate.forbiddenHits,
-        uncited: gate.uncitedSectionKeys,
-        wordCount: words,
+        reasons: audit.reasons,
+        forbiddenHits: audit.forbiddenHits,
+        uncited: audit.uncitedSectionKeys,
+        wordCount: audit.totalWordCount,
       },
       "Foundation reading failed quality gate; retrying once with feedback",
     );
-    const retryPrompt = buildFoundationRetryPrompt(inputs, reasons);
-    const retryText = await callAnthropic(
-      FOUNDATION_SYSTEM_PROMPT,
-      retryPrompt,
-    );
-    sections = parseFullSections(retryText);
-    gate = { ...evaluateVoiceGate(sections), retried: true };
-    words = countWords(sections);
+    const retryPrompt = buildFoundationRetryPrompt(inputs, audit.reasons);
+    sections = await callAndParse(FOUNDATION_SYSTEM_PROMPT, retryPrompt);
+    audit = auditFoundationReading(sections);
+    gate = gateFromAudit(audit, true);
   }
 
-  const finalWordReason = wordCountReason(words);
-  if (!gate.passed || finalWordReason) {
-    const reasons = reasonsFromGate(gate);
-    if (finalWordReason) reasons.push(finalWordReason);
+  if (!audit.passed) {
     logger.error(
       {
-        reasons,
-        forbiddenHits: gate.forbiddenHits,
-        uncited: gate.uncitedSectionKeys,
-        wordCount: words,
+        reasons: audit.reasons,
+        forbiddenHits: audit.forbiddenHits,
+        uncited: audit.uncitedSectionKeys,
+        wordCount: audit.totalWordCount,
       },
       "Foundation reading rejected by quality gate after retry",
     );
-    throw new FoundationQualityGateError(reasons, words);
+    throw new FoundationQualityGateError(audit.reasons, audit.totalWordCount);
   }
 
   return {
     sections,
-    wordCount: words,
+    wordCount: audit.totalWordCount,
     model: FOUNDATION_MODEL,
     voiceGate: gate,
   };
@@ -269,7 +223,7 @@ export async function refreshForwardSections(
   }
   return {
     sections: merged,
-    wordCount: countWords(merged),
+    wordCount: auditFoundationReading(merged).totalWordCount,
     model: FOUNDATION_MODEL,
   };
 }
