@@ -3,13 +3,25 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: API specification for the Eso App esoteric profile and daily resonance service.
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: profile
+    description: User onboarding profile and birth chart inputs
+  - name: insights
+    description: Computed astrology, numerology, Human Design, Vedic and Jungian data
+  - name: foundation
+    description: AI-generated nine-section Foundation Reading
+  - name: daily
+    description: Daily Resonance Score and contributing factors
+  - name: calendar
+    description: Lunar phases, sacred windows, mercury retrograde, eclipses, birth echoes
+  - name: locations
+    description: Birth location lookup
 paths:
   /healthz:
     get:
@@ -24,13 +36,739 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /me/profile:
+    get:
+      operationId: getMyProfile
+      tags: [profile]
+      summary: Get current user's profile
+      responses:
+        "200":
+          description: Profile (or null if not yet created)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      operationId: upsertMyProfile
+      tags: [profile]
+      summary: Create or update the current user's profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertProfileBody"
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /me/insights:
+    get:
+      operationId: getMyInsights
+      tags: [insights]
+      summary: Get computed astrology / numerology / Human Design / Vedic / Jungian insights for the current user
+      responses:
+        "200":
+          description: Bundled insights payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InsightsPayload"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Profile not yet completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /me/foundation:
+    get:
+      operationId: getMyFoundation
+      tags: [foundation]
+      summary: Get the current user's Foundation Reading (or its generation status)
+      responses:
+        "200":
+          description: Foundation reading payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FoundationPayload"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Profile not yet completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    post:
+      operationId: regenerateMyFoundation
+      tags: [foundation]
+      summary: Force regeneration of the current user's Foundation Reading
+      responses:
+        "202":
+          description: Regeneration started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FoundationPayload"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Profile not yet completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /me/daily:
+    get:
+      operationId: getMyDaily
+      tags: [daily]
+      summary: Get the Daily Resonance for a specific date
+      parameters:
+        - in: query
+          name: date
+          required: true
+          description: ISO date YYYY-MM-DD interpreted in the user's birth timezone
+          schema:
+            type: string
+        - in: query
+          name: tz
+          required: false
+          description: Optional IANA timezone override (defaults to the user's birth timezone)
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Daily resonance payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DailyResonance"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Profile not yet completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /me/calendar:
+    get:
+      operationId: getMyCalendar
+      tags: [calendar]
+      summary: Get calendar data (lunar, sacred windows, mercury retrograde, eclipses, echoes) for a date range
+      parameters:
+        - in: query
+          name: start
+          required: true
+          description: Inclusive start ISO date YYYY-MM-DD
+          schema:
+            type: string
+        - in: query
+          name: end
+          required: true
+          description: Inclusive end ISO date YYYY-MM-DD (max 62 days from start)
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Calendar payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarPayload"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Profile not yet completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /locations/search:
+    get:
+      operationId: searchLocations
+      tags: [locations]
+      summary: Search for a birth city / town / location
+      parameters:
+        - in: query
+          name: q
+          required: true
+          description: Free-text query, e.g. "Brooklyn, NY"
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Matching locations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/LocationResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 components:
+  responses:
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
   schemas:
     HealthStatus:
       type: object
       properties:
         status:
           type: string
+      required: [status]
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    ProfileEnvelope:
+      type: object
+      required: [profile]
+      properties:
+        profile:
+          oneOf:
+            - $ref: "#/components/schemas/Profile"
+            - type: "null"
+    Profile:
+      type: object
       required:
-        - status
-
+        - dailyName
+        - birthDate
+        - birthHasTime
+        - birthLat
+        - birthLon
+        - birthTimezone
+        - birthLocationName
+        - onboardingCompleted
+        - chartHash
+      properties:
+        dailyName:
+          type: string
+          description: The name they go by day-to-day (drives Chaldean numerology)
+        legalName:
+          type: ["string", "null"]
+          description: Optional birth-certificate name; reserved for v2
+        birthDate:
+          type: string
+          description: ISO date YYYY-MM-DD
+        birthTime:
+          type: ["string", "null"]
+          description: 24h HH:MM in the birth timezone (omit if unknown)
+        birthHasTime:
+          type: boolean
+          description: True if a precise birth time is known
+        birthLat:
+          type: number
+        birthLon:
+          type: number
+        birthTimezone:
+          type: string
+          description: IANA timezone of the birth location
+        birthLocationName:
+          type: string
+          description: Human-readable label for the birth location
+        onboardingCompleted:
+          type: boolean
+        chartHash:
+          type: string
+          description: Stable hash over birth inputs; cache key for derived data
+    UpsertProfileBody:
+      type: object
+      required:
+        - dailyName
+        - birthDate
+        - birthHasTime
+        - birthLat
+        - birthLon
+        - birthTimezone
+        - birthLocationName
+      properties:
+        dailyName:
+          type: string
+          minLength: 1
+        birthDate:
+          type: string
+        birthTime:
+          type: ["string", "null"]
+        birthHasTime:
+          type: boolean
+        birthLat:
+          type: number
+        birthLon:
+          type: number
+        birthTimezone:
+          type: string
+        birthLocationName:
+          type: string
+    InsightsPayload:
+      type: object
+      required: [astrology, numerology, humanDesign, vedic, jungian]
+      properties:
+        astrology:
+          $ref: "#/components/schemas/AstrologyData"
+        numerology:
+          $ref: "#/components/schemas/NumerologyData"
+        humanDesign:
+          $ref: "#/components/schemas/HumanDesignData"
+        vedic:
+          $ref: "#/components/schemas/VedicData"
+        jungian:
+          $ref: "#/components/schemas/JungianData"
+    AstrologyData:
+      type: object
+      required: [bodies, houses, ascendant, midheaven, aspects, hasTime]
+      properties:
+        hasTime:
+          type: boolean
+        ascendant:
+          type: ["number", "null"]
+          description: Ecliptic longitude of the Ascendant in degrees (null if no birth time)
+        midheaven:
+          type: ["number", "null"]
+        houses:
+          type: array
+          description: 12 cusp longitudes (Whole Sign — multiples of 30 starting at the Ascendant sign)
+          items:
+            type: number
+        bodies:
+          type: array
+          items:
+            $ref: "#/components/schemas/BodyPosition"
+        aspects:
+          type: array
+          items:
+            $ref: "#/components/schemas/Aspect"
+    BodyPosition:
+      type: object
+      required: [body, longitude, sign, signDegree, retrograde]
+      properties:
+        body:
+          type: string
+        longitude:
+          type: number
+        sign:
+          type: string
+        signDegree:
+          type: number
+        house:
+          type: ["integer", "null"]
+        retrograde:
+          type: boolean
+    Aspect:
+      type: object
+      required: [a, b, type, orb, exact]
+      properties:
+        a:
+          type: string
+        b:
+          type: string
+        type:
+          type: string
+          description: conjunction | opposition | trine | square | sextile | quincunx
+        orb:
+          type: number
+        exact:
+          type: number
+          description: Exact aspect angle in degrees
+    NumerologyData:
+      type: object
+      required:
+        - lifePath
+        - lifePathReduced
+        - expression
+        - expressionReduced
+        - soulUrge
+        - soulUrgeReduced
+        - personality
+        - personalityReduced
+        - birthNumber
+        - compoundDay
+        - monthTriad
+        - personalYear
+      properties:
+        lifePath:
+          type: integer
+        lifePathReduced:
+          type: integer
+        expression:
+          type: integer
+        expressionReduced:
+          type: integer
+        soulUrge:
+          type: integer
+        soulUrgeReduced:
+          type: integer
+        personality:
+          type: integer
+        personalityReduced:
+          type: integer
+        birthNumber:
+          type: integer
+        compoundDay:
+          type: integer
+        monthTriad:
+          type: string
+          description: 1-5-7 | 2-4-8 | 3-6-9
+        personalYear:
+          type: integer
+    HumanDesignData:
+      type: object
+      required: [type, authority, profile, strategy, definedCenters, openCenters, gates, channels]
+      properties:
+        type:
+          type: string
+        authority:
+          type: string
+        profile:
+          type: string
+        strategy:
+          type: string
+        definedCenters:
+          type: array
+          items:
+            type: string
+        openCenters:
+          type: array
+          items:
+            type: string
+        gates:
+          type: array
+          items:
+            $ref: "#/components/schemas/HdGate"
+        channels:
+          type: array
+          items:
+            type: string
+    HdGate:
+      type: object
+      required: [body, gate, line, color, tone, base, side]
+      properties:
+        body:
+          type: string
+        gate:
+          type: integer
+        line:
+          type: integer
+        color:
+          type: integer
+        tone:
+          type: integer
+        base:
+          type: integer
+        side:
+          type: string
+          description: personality | design
+    VedicData:
+      type: object
+      required: [tithi, tithiName, paksha, nakshatra, nakshatraPada, antahkarana]
+      properties:
+        tithi:
+          type: integer
+        tithiName:
+          type: string
+        paksha:
+          type: string
+          description: shukla | krishna
+        nakshatra:
+          type: string
+        nakshatraPada:
+          type: integer
+        antahkarana:
+          $ref: "#/components/schemas/AntahkaranaState"
+    AntahkaranaState:
+      type: object
+      required: [manas, buddhi, ahamkara, chitta, dominant]
+      properties:
+        manas:
+          type: number
+        buddhi:
+          type: number
+        ahamkara:
+          type: number
+        chitta:
+          type: number
+        dominant:
+          type: string
+    JungianData:
+      type: object
+      required: [shadowSeeds, integrationLines]
+      properties:
+        shadowSeeds:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowSeed"
+        integrationLines:
+          type: array
+          items:
+            type: string
+    ShadowSeed:
+      type: object
+      required: [source, theme, prompt]
+      properties:
+        source:
+          type: string
+        theme:
+          type: string
+        prompt:
+          type: string
+    FoundationPayload:
+      type: object
+      required: [status, wordCount]
+      properties:
+        status:
+          type: string
+          description: ready | generating | missing | error
+        sections:
+          oneOf:
+            - $ref: "#/components/schemas/FoundationSections"
+            - type: "null"
+          description: Present when status is "ready"; null otherwise.
+        wordCount:
+          type: integer
+        model:
+          type: ["string", "null"]
+        generatedAt:
+          type: ["string", "null"]
+        error:
+          type: ["string", "null"]
+    FoundationSections:
+      type: object
+      required:
+        - sunMoonAscendant
+        - elementalDistribution
+        - chaldeanCore
+        - humanDesignSignature
+        - vedicCurrent
+        - shadowSeeds
+        - integrationLines
+        - sacredWindowsPreview
+        - tonightTomorrow
+      properties:
+        sunMoonAscendant:
+          type: string
+        elementalDistribution:
+          type: string
+        chaldeanCore:
+          type: string
+        humanDesignSignature:
+          type: string
+        vedicCurrent:
+          type: string
+        shadowSeeds:
+          type: string
+        integrationLines:
+          type: string
+        sacredWindowsPreview:
+          type: string
+        tonightTomorrow:
+          type: string
+    DailyResonance:
+      type: object
+      required: [date, score, ring, narrative, components, factors]
+      properties:
+        date:
+          type: string
+        score:
+          type: integer
+          description: 0-100 composite score
+        ring:
+          type: string
+          description: low | medium | high
+        narrative:
+          type: string
+        components:
+          $ref: "#/components/schemas/DailyComponents"
+        factors:
+          $ref: "#/components/schemas/DailyFactors"
+    DailyComponents:
+      type: object
+      required:
+        - numerology
+        - moonSign
+        - lunarPhase
+        - transits
+        - mercuryVoid
+        - hdAuthority
+        - compoundBonus
+      properties:
+        numerology:
+          type: number
+        moonSign:
+          type: number
+        lunarPhase:
+          type: number
+        transits:
+          type: number
+        mercuryVoid:
+          type: number
+        hdAuthority:
+          type: number
+        compoundBonus:
+          type: number
+    DailyFactors:
+      type: object
+      required:
+        - personalDay
+        - moonSign
+        - moonSignDegree
+        - lunarPhase
+        - lunarPhaseAngle
+        - mercuryRetrograde
+        - voidOfCourse
+        - eclipseWindow
+        - hdAuthorityNote
+        - sacredWindows
+        - birthEcho
+        - compoundHarmonic
+        - keyTransits
+      properties:
+        personalDay:
+          type: integer
+        moonSign:
+          type: string
+        moonSignDegree:
+          type: number
+        lunarPhase:
+          type: string
+        lunarPhaseAngle:
+          type: number
+        mercuryRetrograde:
+          type: boolean
+        voidOfCourse:
+          type: boolean
+        eclipseWindow:
+          type: boolean
+        hdAuthorityNote:
+          type: string
+        sacredWindows:
+          type: array
+          items:
+            $ref: "#/components/schemas/SacredWindow"
+        birthEcho:
+          type: ["string", "null"]
+        compoundHarmonic:
+          type: ["string", "null"]
+        keyTransits:
+          type: array
+          items:
+            $ref: "#/components/schemas/Transit"
+    Transit:
+      type: object
+      required: [transiting, natal, type, orb, exact]
+      properties:
+        transiting:
+          type: string
+        natal:
+          type: string
+        type:
+          type: string
+        orb:
+          type: number
+        exact:
+          type: number
+    SacredWindow:
+      type: object
+      required: [name, intensity, description]
+      properties:
+        name:
+          type: string
+        intensity:
+          type: string
+          description: low | medium | high
+        description:
+          type: string
+    CalendarPayload:
+      type: object
+      required: [start, end, days]
+      properties:
+        start:
+          type: string
+        end:
+          type: string
+        days:
+          type: array
+          items:
+            $ref: "#/components/schemas/CalendarDay"
+    CalendarDay:
+      type: object
+      required:
+        - date
+        - lunarPhase
+        - lunarPhaseAngle
+        - moonSign
+        - mercuryRetrograde
+        - eclipseWindow
+        - sacredWindows
+        - dailyScore
+      properties:
+        date:
+          type: string
+        lunarPhase:
+          type: string
+        lunarPhaseAngle:
+          type: number
+        moonSign:
+          type: string
+        mercuryRetrograde:
+          type: boolean
+        eclipseWindow:
+          type: boolean
+        sacredWindows:
+          type: array
+          items:
+            $ref: "#/components/schemas/SacredWindow"
+        birthEcho:
+          type: ["string", "null"]
+        compoundHarmonic:
+          type: ["string", "null"]
+        dailyScore:
+          type: integer
+    LocationResult:
+      type: object
+      required: [name, lat, lon, country, timezone]
+      properties:
+        name:
+          type: string
+        lat:
+          type: number
+        lon:
+          type: number
+        country:
+          type: string
+        timezone:
+          type: string
