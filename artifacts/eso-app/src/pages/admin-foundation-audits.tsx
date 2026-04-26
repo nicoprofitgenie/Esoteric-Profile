@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link } from "wouter";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useSearch } from "wouter";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import {
   Loader2,
@@ -9,9 +9,11 @@ import {
   ArrowUp,
   ArrowDown,
   ArrowUpDown,
+  X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -36,6 +38,10 @@ import {
   type AuditListParams,
   type AuditStatusFilter,
 } from "@/lib/admin-audits";
+import {
+  buildSearchFromFilters,
+  parseFiltersFromSearch,
+} from "@/lib/admin-audits-url";
 
 const PAGE_SIZE = 50;
 
@@ -197,23 +203,70 @@ function SortableHeader({
 }
 
 export default function AdminFoundationAudits() {
-  const [statusFilter, setStatusFilter] = useState<AuditStatusFilter>("all");
-  const [failedOnly, setFailedOnly] = useState<boolean>(false);
-  const [offset, setOffset] = useState<number>(0);
+  const search = useSearch();
+  const [location, setLocation] = useLocation();
+
+  // Initialise from URL once. Subsequent URL pushes are driven by state
+  // changes below — we deliberately don't re-read `search` on every render
+  // because the user's typing in the user-id input would race with the URL
+  // sync and cause focus/cursor jumps.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: read URL once
+  const initial = useMemo(() => parseFiltersFromSearch(search), []);
+
+  const [statusFilter, setStatusFilter] = useState<AuditStatusFilter>(
+    initial.statusFilter,
+  );
+  const [failedOnly, setFailedOnly] = useState<boolean>(initial.failedOnly);
+  const [retriedOnly, setRetriedOnly] = useState<boolean>(initial.retriedOnly);
+  const [clerkUserId, setClerkUserId] = useState<string>(initial.clerkUserId);
+  // The text input is a separate piece of state so the operator can type
+  // without firing a query on every keystroke; it commits to `clerkUserId`
+  // on submit (Enter / Apply button) or via the row-pin shortcut.
+  const [userIdDraft, setUserIdDraft] = useState<string>(initial.clerkUserId);
+  const [offset, setOffset] = useState<number>(initial.offset);
   // Default sort mirrors the API's own `updatedAt desc` ordering so the
   // initial render is identical to what the server returns; clicking a
   // sortable header pivots only the in-memory page.
   const [sortKey, setSortKey] = useState<SortKey>("updatedAt");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
 
+  // Push filters back to the URL whenever they change so the active triage
+  // view is shareable / refresh-survivable. We use replaceState (wouter's
+  // `replace: true`) to avoid polluting browser history with a new entry
+  // every time the operator toggles a checkbox.
+  const lastPushedSearch = useRef<string | null>(null);
+  useEffect(() => {
+    const next = buildSearchFromFilters({
+      statusFilter,
+      failedOnly,
+      retriedOnly,
+      clerkUserId,
+      offset,
+    });
+    if (lastPushedSearch.current === next) return;
+    lastPushedSearch.current = next;
+    const target = next.length > 0 ? `${location}?${next}` : location;
+    setLocation(target, { replace: true });
+  }, [
+    statusFilter,
+    failedOnly,
+    retriedOnly,
+    clerkUserId,
+    offset,
+    location,
+    setLocation,
+  ]);
+
   const params: AuditListParams = useMemo(
     () => ({
       status: statusFilter,
       failedOnly,
+      retriedOnly,
+      clerkUserId: clerkUserId.length > 0 ? clerkUserId : null,
       limit: PAGE_SIZE,
       offset,
     }),
-    [statusFilter, failedOnly, offset],
+    [statusFilter, failedOnly, retriedOnly, clerkUserId, offset],
   );
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
@@ -314,6 +367,56 @@ export default function AdminFoundationAudits() {
                 Failed only
               </label>
 
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                <Checkbox
+                  checked={retriedOnly}
+                  onCheckedChange={(c) => {
+                    setRetriedOnly(c === true);
+                    setOffset(0);
+                  }}
+                  data-testid="checkbox-retried-only"
+                />
+                Retried only
+              </label>
+
+              <form
+                className="flex items-center gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  // Commit the typed value to the active filter, trimming
+                  // whitespace so a stray newline from a paste doesn't
+                  // silently kill the result set.
+                  const trimmed = userIdDraft.trim();
+                  setClerkUserId(trimmed);
+                  setUserIdDraft(trimmed);
+                  setOffset(0);
+                }}
+              >
+                <label
+                  htmlFor="user-filter"
+                  className="text-xs font-medium uppercase tracking-widest text-muted-foreground"
+                >
+                  User
+                </label>
+                <Input
+                  id="user-filter"
+                  value={userIdDraft}
+                  onChange={(e) => setUserIdDraft(e.target.value)}
+                  placeholder="user_…"
+                  className="h-8 w-[220px] font-mono text-xs"
+                  data-testid="input-user-filter"
+                />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  className="text-xs"
+                  data-testid="button-apply-user-filter"
+                >
+                  Apply
+                </Button>
+              </form>
+
               <div className="ml-auto flex items-center gap-3">
                 {isFetching && !isLoading && (
                   <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -330,6 +433,30 @@ export default function AdminFoundationAudits() {
                 </Button>
               </div>
             </div>
+
+            {clerkUserId.length > 0 && (
+              <div
+                className="mb-4 flex items-center gap-2 rounded-md border border-border/60 bg-muted/40 px-3 py-2 text-xs"
+                data-testid="active-user-filter"
+              >
+                <span className="text-muted-foreground">Filtering by user</span>
+                <span className="font-mono text-foreground">{clerkUserId}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClerkUserId("");
+                    setUserIdDraft("");
+                    setOffset(0);
+                  }}
+                  className="ml-1 inline-flex items-center gap-1 rounded px-2 py-0.5 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+                  data-testid="button-clear-user-filter"
+                  aria-label="Clear user filter"
+                >
+                  <X size={12} />
+                  Clear
+                </button>
+              </div>
+            )}
 
             <div className="overflow-hidden rounded-md border border-border bg-card">
               <Table data-testid="table-audits">
@@ -412,11 +539,29 @@ export default function AdminFoundationAudits() {
                         <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
                           {formatTimestamp(row.updatedAt)}
                         </TableCell>
-                        <TableCell
-                          className="font-mono text-xs text-muted-foreground"
-                          title={row.clerkUserId}
-                        >
-                          {shortId(row.clerkUserId, 12)}
+                        <TableCell className="font-mono text-xs text-muted-foreground">
+                          {row.clerkUserId === clerkUserId ? (
+                            // Already pinned: render plain text so the cell
+                            // doesn't look like an action when it would be
+                            // a no-op.
+                            <span title={row.clerkUserId}>
+                              {shortId(row.clerkUserId, 12)}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setClerkUserId(row.clerkUserId);
+                                setUserIdDraft(row.clerkUserId);
+                                setOffset(0);
+                              }}
+                              title={`Filter by ${row.clerkUserId}`}
+                              className="rounded px-1 py-0.5 text-left transition-colors hover:bg-muted hover:text-foreground"
+                              data-testid={`button-pin-user-${row.id}`}
+                            >
+                              {shortId(row.clerkUserId, 12)}
+                            </button>
+                          )}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {row.wordCount}

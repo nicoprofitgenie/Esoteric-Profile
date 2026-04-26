@@ -119,6 +119,14 @@ router.get(
         : null;
     const failedOnly = parseBool(req.query.failedOnly) === true;
     const retriedFilter = parseBool(req.query.retried);
+    // `clerkUserId` scopes the list to a single user — used by the triage UI
+    // when an operator pins a user from a row. Trim defensively so that a
+    // stray space in a copy-pasted ID doesn't silently return zero rows.
+    const clerkUserIdFilter =
+      typeof req.query.clerkUserId === "string" &&
+      req.query.clerkUserId.trim().length > 0
+        ? req.query.clerkUserId.trim()
+        : null;
 
     const conditions: SQL[] = [];
     if (statusFilter) {
@@ -126,6 +134,11 @@ router.get(
     }
     if (retriedFilter !== null) {
       conditions.push(eq(foundationReadingsTable.retried, retriedFilter));
+    }
+    if (clerkUserIdFilter) {
+      conditions.push(
+        eq(foundationReadingsTable.clerkUserId, clerkUserIdFilter),
+      );
     }
     if (failedOnly) {
       // "Failed" for the operator means either:

@@ -94,6 +94,14 @@ export type AuditStatusFilter = "all" | "ready" | "generating" | "error";
 export interface AuditListParams {
   status: AuditStatusFilter;
   failedOnly: boolean;
+  /** When true, only rows where the gate had to retry the generation are
+   *  returned. Maps to the API's `?retried=true` query param. `false` is
+   *  treated as "don't filter" (matches operator intent — they don't ask
+   *  for "non-retried only"); use `null`/omit to be explicit. */
+  retriedOnly: boolean;
+  /** Optional Clerk user ID to scope the list to a single user. Empty
+   *  string means "no filter"; whitespace is trimmed server-side too. */
+  clerkUserId: string | null;
   limit: number;
   offset: number;
 }
@@ -116,6 +124,10 @@ function buildListUrl(params: AuditListParams): string {
   qs.set("offset", String(params.offset));
   if (params.status !== "all") qs.set("status", params.status);
   if (params.failedOnly) qs.set("failedOnly", "true");
+  if (params.retriedOnly) qs.set("retried", "true");
+  if (params.clerkUserId && params.clerkUserId.trim().length > 0) {
+    qs.set("clerkUserId", params.clerkUserId.trim());
+  }
   return `/api/admin/foundation-audits?${qs.toString()}`;
 }
 
