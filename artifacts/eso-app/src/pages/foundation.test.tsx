@@ -1,16 +1,28 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+
+const state = vi.hoisted(() => ({
+  foundation: undefined as unknown,
+  regenerate: undefined as unknown,
+}));
 
 vi.mock("@workspace/api-client-react", async () => {
   const { apiMocks } = await import("@/test/api-mocks");
   return {
-    useGetMyFoundation: apiMocks.useGetMyFoundation,
-    useRegenerateMyFoundation: apiMocks.useRegenerateMyFoundation,
+    useGetMyFoundation: () =>
+      state.foundation ?? apiMocks.useGetMyFoundation(),
+    useRegenerateMyFoundation: () =>
+      state.regenerate ?? apiMocks.useRegenerateMyFoundation(),
     getGetMyFoundationQueryKey: apiMocks.getGetMyFoundationQueryKey,
   };
 });
 
 import Foundation from "./foundation";
+
+beforeEach(() => {
+  state.foundation = undefined;
+  state.regenerate = undefined;
+});
 
 describe("Foundation page smoke", () => {
   it("renders the foundation reading sections", () => {
@@ -23,5 +35,64 @@ describe("Foundation page smoke", () => {
     expect(
       screen.getByText(/Master 22 Life Path reduced to 4/i),
     ).toBeInTheDocument();
+  });
+
+  it("renders the loading state while the foundation is being fetched", () => {
+    state.foundation = {
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      error: null,
+    };
+
+    render(<Foundation />);
+
+    expect(screen.getByText(/^LOADING$/i)).toBeInTheDocument();
+  });
+
+  it("renders the error fallback when the foundation status is error", () => {
+    state.foundation = {
+      data: { status: "error", error: "model timed out", sections: null },
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+
+    render(<Foundation />);
+
+    expect(screen.getByText(/Synthesis Interrupted/i)).toBeInTheDocument();
+    expect(screen.getByText(/model timed out/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /try again/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the missing state with a generate CTA", () => {
+    state.foundation = {
+      data: { status: "missing", sections: null, error: null },
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+
+    render(<Foundation />);
+
+    expect(screen.getByText(/The Blank Canvas/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /generate reading/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the generating state while synthesis is in flight", () => {
+    state.foundation = {
+      data: { status: "generating", sections: null, error: null },
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+
+    render(<Foundation />);
+
+    expect(screen.getByText(/^Synthesizing$/i)).toBeInTheDocument();
   });
 });
