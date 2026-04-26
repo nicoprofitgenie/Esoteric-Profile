@@ -202,6 +202,12 @@ export async function ensureFoundation(
   if (existing && existing.status === "generating") {
     return toPayload(existing);
   }
+  if (existing && existing.status === "error") {
+    // Hard-fail terminal state. Do NOT auto-retry — that would re-spend the
+    // Anthropic budget on every GET. Regeneration must be explicit via the
+    // POST /me/foundation route.
+    return toPayload(existing);
+  }
   // Start full generation.
   await persistGenerating(profile);
   const k = key(profile);

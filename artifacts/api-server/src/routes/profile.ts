@@ -23,6 +23,21 @@ router.put("/me/profile", requireAuth, async (req, res) => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+  // If the user claims to know their birth time, we MUST receive a valid
+  // HH:MM. Otherwise birthToUtc() silently falls back to noon and we'd
+  // compute a wrong Ascendant/houses while the profile still claims
+  // birthHasTime=true. PRD says no time → user must opt into the noon-default
+  // explicitly via birthHasTime=false.
+  if (parsed.data.birthHasTime) {
+    const t = (parsed.data.birthTime ?? "").trim();
+    if (!/^\d{2}:\d{2}(:\d{2})?$/.test(t)) {
+      res.status(400).json({
+        error:
+          "birthTime is required and must be HH:MM when birthHasTime is true.",
+      });
+      return;
+    }
+  }
   const updated = await upsertProfile(userId, {
     dailyName: parsed.data.dailyName,
     birthDate: parsed.data.birthDate,

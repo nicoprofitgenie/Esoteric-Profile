@@ -33,18 +33,32 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 
-const onboardingSchema = z.object({
-  dailyName: z.string().min(1, "Please enter your name."),
-  birthDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Please enter a valid date (YYYY-MM-DD)."),
-  birthHasTime: z.boolean(),
-  birthTime: z.string().optional().nullable(),
-  birthLocationName: z.string().min(1, "Please select a birth location."),
-  birthLat: z.number(),
-  birthLon: z.number(),
-  birthTimezone: z.string(),
-});
+const onboardingSchema = z
+  .object({
+    dailyName: z.string().min(1, "Please enter your name."),
+    birthDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Please enter a valid date (YYYY-MM-DD)."),
+    birthHasTime: z.boolean(),
+    birthTime: z.string().optional().nullable(),
+    birthLocationName: z.string().min(1, "Please select a birth location."),
+    birthLat: z.number().refine((n) => n !== 0, "Please select a birth location."),
+    birthLon: z.number().refine((n) => n !== 0, "Please select a birth location."),
+    birthTimezone: z.string().min(1, "Please select a birth location."),
+  })
+  .superRefine((val, ctx) => {
+    if (val.birthHasTime) {
+      const t = (val.birthTime ?? "").trim();
+      if (!/^\d{2}:\d{2}$/.test(t)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["birthTime"],
+          message:
+            "Please enter your birth time, or tap \"I don't know my birth time\".",
+        });
+      }
+    }
+  });
 
 type OnboardingFormValues = z.infer<typeof onboardingSchema>;
 
