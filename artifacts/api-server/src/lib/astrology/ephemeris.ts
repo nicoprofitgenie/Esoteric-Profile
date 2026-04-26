@@ -35,6 +35,15 @@ function geocentricEclipticLongitude(body: AstroBody, date: Date): number {
 }
 
 /**
+ * Geocentric apparent ecliptic longitude of the Sun (tropical, degrees).
+ * Exposed so callers (e.g. Human Design's 88° solar-arc walk-back) can iterate
+ * on Sun position without paying for a full multi-body computation per step.
+ */
+export function sunEclipticLongitude(date: Date): number {
+  return geocentricEclipticLongitude(AstroBody.Sun, date);
+}
+
+/**
  * Mean Lunar Node (Moon's ascending node) in tropical degrees.
  * Standard astronomical formula (Meeus Astronomical Algorithms, ch. 47).
  */

@@ -3,15 +3,19 @@
  *
  * HD uses a 64-gate wheel mapped onto the 360° tropical zodiac. Personality
  * (conscious) gates come from the natal time; design (unconscious) gates come
- * from ~88 days before birth (88 solar arc degrees, approximated as 88 days
- * for v1; refinement is a v2 task).
+ * from the moment when the Sun was exactly 88° of ecliptic longitude before
+ * its natal position (the standard HD "design crossing"). The Sun moves
+ * roughly 0.9856°/day, so 88° corresponds to ~88 calendar days, but the true
+ * offset varies by ±~2 days across the year (faster near perihelion in early
+ * January, slower near aphelion in early July). We solve for the exact moment
+ * via Newton iteration on Sun longitude rather than approximating with days.
  *
  * Centers, channels, type, authority, profile derivation follow standard
  * Human Design rules. This implementation is intentionally compact and
  * deterministic for v1.
  */
 
-import { bodyLongitudes } from "./astrology/ephemeris";
+import { bodyLongitudes, sunEclipticLongitude } from "./astrology/ephemeris";
 
 // 64 gates around the 360° wheel, in standard HD order starting at 0° Aries.
 // Each gate spans 360/64 = 5.625°. Order from Ra Uru Hu's standard wheel:
@@ -301,13 +305,88 @@ function deriveAuthority(defined: Set<Center>): string {
   return "Mental / Environmental";
 }
 
-export function computeHumanDesign(
-  birthDateUtc: Date,
-  designOffsetDays = 88,
-): HumanDesignData {
-  const designDate = new Date(
-    birthDateUtc.getTime() - designOffsetDays * 86400000,
+/**
+ * The standard Human Design "design crossing": the moment in the past when
+ * the Sun's ecliptic longitude was exactly `DESIGN_SOLAR_ARC_DEG` behind its
+ * value at birth.
+ */
+const DESIGN_SOLAR_ARC_DEG = 88;
+
+/**
+ * Convergence threshold for the Newton solver, in degrees of solar longitude.
+ * 1e-7° ≈ 0.36 milliarcseconds, which is ~2,600× smaller than HD's smallest
+ * subdivision (a "base" spans 360/64/6/6/6/5 ≈ 2.6e-4°), so the residual
+ * cannot shift any gate/line/color/tone/base. Tighter targets hit the noise
+ * floor of astronomy-engine's apparent-Sun calculation and never converge.
+ */
+const DESIGN_CONVERGENCE_DEG = 1e-7;
+
+const DESIGN_MAX_ITERATIONS = 12;
+
+const SUN_MEAN_MOTION_DEG_PER_DAY = 360 / 365.2422;
+
+function normalizeAngle(deg: number): number {
+  return ((deg % 360) + 360) % 360;
+}
+
+function shortestSignedDelta(deg: number): number {
+  let d = ((deg + 180) % 360 + 360) % 360 - 180;
+  // Pin to (-180, 180]
+  if (d <= -180) d += 360;
+  return d;
+}
+
+/**
+ * Local Sun speed in degrees per day, by central difference over a 1-day
+ * window. Sun is never retrograde geocentrically, but speed varies seasonally
+ * (~0.953°/day at aphelion to ~1.019°/day at perihelion), and using the local
+ * speed lets Newton converge in a handful of iterations regardless of season.
+ */
+function sunSpeedDegPerDay(date: Date): number {
+  const half = 43200000; // 12 hours in ms
+  const before = sunEclipticLongitude(new Date(date.getTime() - half));
+  const after = sunEclipticLongitude(new Date(date.getTime() + half));
+  return shortestSignedDelta(after - before); // interval is 1 day
+}
+
+/**
+ * Find the UTC moment at which the Sun was exactly DESIGN_SOLAR_ARC_DEG
+ * behind its longitude at `birthDateUtc`, using Newton iteration anchored on
+ * the actual Sun ephemeris. Convergence is reached in ≤3 iterations across
+ * the entire year in spot checks; if the loop exhausts DESIGN_MAX_ITERATIONS
+ * (which has not been observed for any real birth date), the last iterate is
+ * returned — at that point it is already accurate to far better than any HD
+ * subdivision boundary.
+ */
+export function findDesignMoment(birthDateUtc: Date): Date {
+  const sunBirth = sunEclipticLongitude(birthDateUtc);
+  const target = normalizeAngle(sunBirth - DESIGN_SOLAR_ARC_DEG);
+
+  // Initial guess: subtract 88 calendar days. Sun moves ~0.9856°/day so this
+  // is within ~2 days of the true answer for any time of year.
+  let date = new Date(
+    birthDateUtc.getTime() -
+      (DESIGN_SOLAR_ARC_DEG / SUN_MEAN_MOTION_DEG_PER_DAY) * 86400000,
   );
+
+  for (let i = 0; i < DESIGN_MAX_ITERATIONS; i++) {
+    const cur = sunEclipticLongitude(date);
+    const diff = shortestSignedDelta(cur - target);
+    if (Math.abs(diff) < DESIGN_CONVERGENCE_DEG) return date;
+
+    const speed = sunSpeedDegPerDay(date);
+    // Sun is always prograde geocentrically, so speed > 0 in practice. Guard
+    // against pathological inputs anyway to avoid divide-by-zero.
+    const step = Math.abs(speed) > 1e-9
+      ? diff / speed
+      : diff / SUN_MEAN_MOTION_DEG_PER_DAY;
+    date = new Date(date.getTime() - step * 86400000);
+  }
+  return date;
+}
+
+export function computeHumanDesign(birthDateUtc: Date): HumanDesignData {
+  const designDate = findDesignMoment(birthDateUtc);
   const personality = getActivations(birthDateUtc, "personality");
   const design = getActivations(designDate, "design");
   const allGates = new Set<number>([
