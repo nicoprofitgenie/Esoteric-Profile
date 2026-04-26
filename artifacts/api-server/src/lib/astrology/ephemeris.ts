@@ -1,8 +1,12 @@
 import {
   Ecliptic,
   Body as AstroBody,
+  GeoMoonState,
   GeoVector,
+  RotateVector,
+  Rotation_EQJ_ECT,
   SiderealTime,
+  Vector,
 } from "astronomy-engine";
 import { DateTime } from "luxon";
 
@@ -46,6 +50,9 @@ export function sunEclipticLongitude(date: Date): number {
 /**
  * Mean Lunar Node (Moon's ascending node) in tropical degrees.
  * Standard astronomical formula (Meeus Astronomical Algorithms, ch. 47).
+ *
+ * Kept exported because Vedic astrology traditionally uses Rahu = mean node;
+ * Western astrology and Human Design now use {@link trueNodeLongitude}.
  */
 export function meanNodeLongitude(date: Date): number {
   const T = (date.getTime() / 86400000 + 2440587.5 - 2451545) / 36525;
@@ -59,14 +66,53 @@ export function meanNodeLongitude(date: Date): number {
   return lon;
 }
 
+/**
+ * True Lunar Node (Moon's instantaneous ascending node) in tropical degrees,
+ * referenced to the true ecliptic of date (matching Swiss Ephemeris' true
+ * node convention used by modern Human Design calculators).
+ *
+ * Derivation: the Moon's geocentric state vector gives instantaneous position
+ * `r` and velocity `v`. The orbital angular momentum `h = r × v` is normal to
+ * the osculating orbital plane. The line of nodes is `ẑ × h = (-h_y, h_x, 0)`
+ * in the ecliptic frame, so the ascending node longitude is
+ * `atan2(h_x, -h_y)`.
+ *
+ * The true node can differ from the mean node by up to ~1.7°, which is enough
+ * to cross the 5.625° Human Design gate boundaries (and certainly the
+ * line/color/tone/base sub-boundaries).
+ */
+export function trueNodeLongitude(date: Date): number {
+  const state = GeoMoonState(date);
+  const rot = Rotation_EQJ_ECT(state.t);
+  const r = RotateVector(
+    rot,
+    new Vector(state.x, state.y, state.z, state.t),
+  );
+  // Velocity transforms with the same rotation matrix as position because
+  // the EQJ→ECT rotation depends on time only through the parameter `t`,
+  // not through the vector being rotated.
+  const v = RotateVector(
+    rot,
+    new Vector(state.vx, state.vy, state.vz, state.t),
+  );
+  const hx = r.y * v.z - r.z * v.y;
+  const hy = r.z * v.x - r.x * v.z;
+  let lon = Math.atan2(hx, -hy) * (180 / Math.PI);
+  return ((lon % 360) + 360) % 360;
+}
+
 export function bodyLongitudes(date: Date): BodyState[] {
   const result: BodyState[] = [];
   for (const body of BODIES) {
     if (body === "NorthNode") {
-      const before = meanNodeLongitude(new Date(date.getTime() - 86400000));
-      const after = meanNodeLongitude(new Date(date.getTime() + 86400000));
-      const lon = meanNodeLongitude(date);
-      // Mean Node is always retrograde
+      // True node is what modern HD calculators (Swiss Ephemeris) use; can
+      // differ from mean node by up to ~1.7°, enough to cross gate / line /
+      // color / tone / base boundaries.
+      const before = trueNodeLongitude(new Date(date.getTime() - 86400000));
+      const after = trueNodeLongitude(new Date(date.getTime() + 86400000));
+      const lon = trueNodeLongitude(date);
+      // The true node oscillates around the mean and can briefly turn direct,
+      // but is retrograde the vast majority of the time.
       const retro = motionIsRetrograde(before, after);
       result.push({ body, longitude: lon, retrograde: retro });
       continue;
