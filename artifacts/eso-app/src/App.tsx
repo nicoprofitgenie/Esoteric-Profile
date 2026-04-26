@@ -12,6 +12,8 @@ import Today from "@/pages/today";
 import Chart from "@/pages/chart";
 import Foundation from "@/pages/foundation";
 import CalendarPage from "@/pages/calendar";
+import AdminFoundationAudits from "@/pages/admin-foundation-audits";
+import AdminFoundationAuditDetail from "@/pages/admin-foundation-audit-detail";
 import Layout from "@/components/layout";
 import NotFound from "@/pages/not-found";
 
@@ -169,6 +171,20 @@ function ProtectedRoute({ component: Component }: { component: React.ComponentTy
   );
 }
 
+/**
+ * Admin/operator routes deliberately bypass `SignedInProfileGate` — operators
+ * may not have completed onboarding (and shouldn't be forced to before
+ * triaging audits). The API itself enforces operator authorisation: a
+ * non-operator gets a 403 from `/api/admin/foundation-audits*`, which the
+ * page renders as a "Not authorised" message.
+ */
+function AdminProtectedRoute({ component: Component }: { component: React.ComponentType }) {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return <FullPageLoader />;
+  if (!isSignedIn) return <Redirect to="/" />;
+  return <Component />;
+}
+
 function OnboardingRoute() {
   const { isLoaded, isSignedIn } = useAuth();
   if (!isLoaded) return <FullPageLoader />;
@@ -205,6 +221,8 @@ function ClerkProviderWithRoutes() {
           <Route path="/chart"><ProtectedRoute component={Chart} /></Route>
           <Route path="/foundation"><ProtectedRoute component={Foundation} /></Route>
           <Route path="/calendar"><ProtectedRoute component={CalendarPage} /></Route>
+          <Route path="/admin/foundation-audits"><AdminProtectedRoute component={AdminFoundationAudits} /></Route>
+          <Route path="/admin/foundation-audits/:id"><AdminProtectedRoute component={AdminFoundationAuditDetail} /></Route>
           <Route component={NotFound} />
         </Switch>
       </QueryClientProvider>

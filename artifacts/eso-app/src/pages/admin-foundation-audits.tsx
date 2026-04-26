@@ -1,0 +1,501 @@
+import { useMemo, useState } from "react";
+import { Link } from "wouter";
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import {
+  Loader2,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  fetchAuditList,
+  toAdminFetchError,
+  type AuditListItem,
+  type AuditListParams,
+  type AuditStatusFilter,
+} from "@/lib/admin-audits";
+
+const PAGE_SIZE = 50;
+
+/**
+ * Sort keys mirror the columns where ranking actually helps triage. The
+ * server returns rows in `updatedAt desc` already; this is a *within-page*
+ * client-side reorder so an operator can quickly pivot the same 50 rows by
+ * the most pressing dimension (e.g. sort by hits to find the worst
+ * regressions in the current window) without round-tripping the API.
+ */
+type SortKey = "updatedAt" | "wordCount" | "forbiddenHitsCount" | "reasonsCount";
+type SortDir = "asc" | "desc";
+
+function formatTimestamp(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString();
+  } catch {
+    return iso;
+  }
+}
+
+function shortId(id: string, head = 8): string {
+  return id.length <= head ? id : `${id.slice(0, head)}…`;
+}
+
+function PassBadge({ row }: { row: AuditListItem }) {
+  // The triage page shows a single status pill that combines the row status
+  // and the audit's pass/fail bit. status=error → FAIL regardless of audit
+  // (the generation gave up). status=ready + passed=true → PASS. status=ready
+  // + passed=false → FAIL (legacy/defensive — should not normally happen).
+  // status=generating or unknown audit → in-flight pill.
+  if (row.status === "error") {
+    return (
+      <Badge variant="destructive" data-testid={`badge-status-${row.id}`}>
+        FAIL
+      </Badge>
+    );
+  }
+  if (row.status === "generating") {
+    return (
+      <Badge variant="secondary" data-testid={`badge-status-${row.id}`}>
+        Generating
+      </Badge>
+    );
+  }
+  if (row.passed === true) {
+    return (
+      <Badge
+        variant="outline"
+        className="border-emerald-500/40 text-emerald-400"
+        data-testid={`badge-status-${row.id}`}
+      >
+        PASS
+      </Badge>
+    );
+  }
+  if (row.passed === false) {
+    return (
+      <Badge variant="destructive" data-testid={`badge-status-${row.id}`}>
+        FAIL
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="outline" data-testid={`badge-status-${row.id}`}>
+      —
+    </Badge>
+  );
+}
+
+function ErrorBlock({
+  status,
+  message,
+}: {
+  status: number | null;
+  message: string;
+}) {
+  let title = "Couldn't load audits";
+  let body = message;
+  if (status === 401) {
+    title = "Sign in required";
+    body = "You need to be signed in to view this page.";
+  } else if (status === 403) {
+    title = "Not authorised";
+    body =
+      "Your account is not on the operator allowlist. Ask an admin to add your Clerk user ID to OPERATOR_USER_IDS.";
+  } else if (status === 503) {
+    title = "Operator surface not configured";
+    body =
+      "The OPERATOR_USER_IDS environment variable is unset on the API server, so this surface is disabled.";
+  }
+  return (
+    <div
+      className="mx-auto max-w-lg rounded-md border border-border bg-card p-8 text-center"
+      data-testid="admin-audits-error"
+    >
+      <h2 className="font-serif text-xl text-foreground">{title}</h2>
+      <p className="mt-3 text-sm text-muted-foreground">{body}</p>
+    </div>
+  );
+}
+
+function compareForSort(
+  a: AuditListItem,
+  b: AuditListItem,
+  key: SortKey,
+  dir: SortDir,
+): number {
+  let av: number;
+  let bv: number;
+  if (key === "updatedAt") {
+    av = new Date(a.updatedAt).getTime();
+    bv = new Date(b.updatedAt).getTime();
+  } else {
+    av = a[key];
+    bv = b[key];
+  }
+  if (av === bv) return 0;
+  return dir === "asc" ? av - bv : bv - av;
+}
+
+function SortableHeader({
+  label,
+  sortKey,
+  active,
+  dir,
+  onClick,
+  align = "left",
+}: {
+  label: string;
+  sortKey: SortKey;
+  active: SortKey;
+  dir: SortDir;
+  onClick: (k: SortKey) => void;
+  align?: "left" | "right";
+}) {
+  const isActive = active === sortKey;
+  const Icon = !isActive ? ArrowUpDown : dir === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <button
+      type="button"
+      onClick={() => onClick(sortKey)}
+      className={`group inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider transition-colors ${
+        isActive
+          ? "text-foreground"
+          : "text-muted-foreground hover:text-foreground"
+      } ${align === "right" ? "flex-row-reverse" : ""}`}
+      data-testid={`sort-${sortKey}`}
+      aria-sort={isActive ? (dir === "asc" ? "ascending" : "descending") : "none"}
+    >
+      <span>{label}</span>
+      <Icon
+        size={12}
+        className={isActive ? "opacity-100" : "opacity-40 group-hover:opacity-70"}
+      />
+    </button>
+  );
+}
+
+export default function AdminFoundationAudits() {
+  const [statusFilter, setStatusFilter] = useState<AuditStatusFilter>("all");
+  const [failedOnly, setFailedOnly] = useState<boolean>(false);
+  const [offset, setOffset] = useState<number>(0);
+  // Default sort mirrors the API's own `updatedAt desc` ordering so the
+  // initial render is identical to what the server returns; clicking a
+  // sortable header pivots only the in-memory page.
+  const [sortKey, setSortKey] = useState<SortKey>("updatedAt");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+
+  const params: AuditListParams = useMemo(
+    () => ({
+      status: statusFilter,
+      failedOnly,
+      limit: PAGE_SIZE,
+      offset,
+    }),
+    [statusFilter, failedOnly, offset],
+  );
+
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
+    queryKey: ["admin-foundation-audits", params],
+    queryFn: () => fetchAuditList(params),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  const rawItems = data?.items ?? [];
+  const items = useMemo(
+    () => [...rawItems].sort((a, b) => compareForSort(a, b, sortKey, sortDir)),
+    [rawItems, sortKey, sortDir],
+  );
+  const apiError = error ? toAdminFetchError(error) : null;
+
+  function handleSort(k: SortKey): void {
+    if (k === sortKey) {
+      setSortDir(sortDir === "asc" ? "desc" : "asc");
+    } else {
+      setSortKey(k);
+      // Numeric columns are most useful starting from the largest value
+      // (worst regressions first); the timestamp column starts newest-first.
+      setSortDir(k === "updatedAt" ? "desc" : "desc");
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <div className="mx-auto max-w-7xl px-6 py-10">
+        <header className="mb-8 flex flex-col gap-2 border-b border-border/60 pb-6 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
+              Operator
+            </p>
+            <h1 className="mt-1 font-serif text-3xl text-foreground">
+              Foundation Audits
+            </h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Recent Foundation Reading generations and their audit verdicts.
+            </p>
+          </div>
+          <Link href="/today">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground hover:text-foreground"
+            >
+              Back to app
+            </Button>
+          </Link>
+        </header>
+
+        {apiError ? (
+          <ErrorBlock status={apiError.status} message={apiError.message} />
+        ) : (
+          <>
+            <div className="mb-6 flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="status-filter"
+                  className="text-xs font-medium uppercase tracking-widest text-muted-foreground"
+                >
+                  Status
+                </label>
+                <Select
+                  value={statusFilter}
+                  onValueChange={(v) => {
+                    setStatusFilter(v as AuditStatusFilter);
+                    setOffset(0);
+                  }}
+                >
+                  <SelectTrigger
+                    id="status-filter"
+                    className="w-[160px]"
+                    data-testid="select-status"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All</SelectItem>
+                    <SelectItem value="ready">Ready</SelectItem>
+                    <SelectItem value="generating">Generating</SelectItem>
+                    <SelectItem value="error">Error</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                <Checkbox
+                  checked={failedOnly}
+                  onCheckedChange={(c) => {
+                    setFailedOnly(c === true);
+                    setOffset(0);
+                  }}
+                  data-testid="checkbox-failed-only"
+                />
+                Failed only
+              </label>
+
+              <div className="ml-auto flex items-center gap-3">
+                {isFetching && !isLoading && (
+                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => refetch()}
+                  className="gap-2 text-muted-foreground hover:text-foreground"
+                  data-testid="button-refresh"
+                >
+                  <RefreshCw size={14} />
+                  Refresh
+                </Button>
+              </div>
+            </div>
+
+            <div className="overflow-hidden rounded-md border border-border bg-card">
+              <Table data-testid="table-audits">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-[120px]">Status</TableHead>
+                    <TableHead>
+                      <SortableHeader
+                        label="Updated"
+                        sortKey="updatedAt"
+                        active={sortKey}
+                        dir={sortDir}
+                        onClick={handleSort}
+                      />
+                    </TableHead>
+                    <TableHead>User</TableHead>
+                    <TableHead className="text-right">
+                      <SortableHeader
+                        label="Words"
+                        sortKey="wordCount"
+                        active={sortKey}
+                        dir={sortDir}
+                        onClick={handleSort}
+                        align="right"
+                      />
+                    </TableHead>
+                    <TableHead className="text-right">
+                      <SortableHeader
+                        label="Hits"
+                        sortKey="forbiddenHitsCount"
+                        active={sortKey}
+                        dir={sortDir}
+                        onClick={handleSort}
+                        align="right"
+                      />
+                    </TableHead>
+                    <TableHead className="text-right">Uncited</TableHead>
+                    <TableHead className="text-right">Advisories</TableHead>
+                    <TableHead className="text-right">
+                      <SortableHeader
+                        label="Reasons"
+                        sortKey="reasonsCount"
+                        active={sortKey}
+                        dir={sortDir}
+                        onClick={handleSort}
+                        align="right"
+                      />
+                    </TableHead>
+                    <TableHead>Retried</TableHead>
+                    <TableHead>Model</TableHead>
+                    <TableHead className="w-[100px]"></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {isLoading ? (
+                    <TableRow>
+                      <TableCell colSpan={11} className="py-12 text-center">
+                        <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
+                      </TableCell>
+                    </TableRow>
+                  ) : items.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={11}
+                        className="py-12 text-center text-sm text-muted-foreground"
+                        data-testid="empty-state"
+                      >
+                        No audits match these filters.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    items.map((row) => (
+                      <TableRow
+                        key={row.id}
+                        data-testid={`row-audit-${row.id}`}
+                      >
+                        <TableCell>
+                          <PassBadge row={row} />
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
+                          {formatTimestamp(row.updatedAt)}
+                        </TableCell>
+                        <TableCell
+                          className="font-mono text-xs text-muted-foreground"
+                          title={row.clerkUserId}
+                        >
+                          {shortId(row.clerkUserId, 12)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {row.wordCount}
+                        </TableCell>
+                        <TableCell
+                          className={`text-right tabular-nums ${row.forbiddenHitsCount > 0 ? "text-destructive" : "text-muted-foreground"}`}
+                        >
+                          {row.forbiddenHitsCount}
+                        </TableCell>
+                        <TableCell
+                          className={`text-right tabular-nums ${row.uncitedSectionsCount > 0 ? "text-destructive" : "text-muted-foreground"}`}
+                        >
+                          {row.uncitedSectionsCount}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums text-muted-foreground">
+                          {row.advisoriesCount}
+                        </TableCell>
+                        <TableCell
+                          className={`text-right tabular-nums ${row.reasonsCount > 0 ? "text-destructive" : "text-muted-foreground"}`}
+                        >
+                          {row.reasonsCount}
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">
+                          {row.retried ? `yes (${row.attemptCount})` : "no"}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground">
+                          {row.model ?? "—"}
+                        </TableCell>
+                        <TableCell>
+                          <Link href={`/admin/foundation-audits/${row.id}`}>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="text-xs"
+                              data-testid={`button-view-${row.id}`}
+                            >
+                              View
+                            </Button>
+                          </Link>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
+              <span data-testid="paging-summary">
+                Showing {items.length === 0 ? 0 : offset + 1}–
+                {offset + items.length}
+                {" "}· page size {PAGE_SIZE}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={offset === 0 || isLoading}
+                  onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+                  className="gap-1"
+                  data-testid="button-prev"
+                >
+                  <ChevronLeft size={14} /> Prev
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={items.length < PAGE_SIZE || isLoading}
+                  onClick={() => setOffset(offset + PAGE_SIZE)}
+                  className="gap-1"
+                  data-testid="button-next"
+                >
+                  Next <ChevronRight size={14} />
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
