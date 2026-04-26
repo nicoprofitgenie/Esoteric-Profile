@@ -12,7 +12,12 @@ import {
 } from "./sacredWindows";
 import { bodyLongitudes } from "./astrology/ephemeris";
 import { signOfLongitude } from "./astrology/constants";
-import { compoundDay, personalDayForDate, birthNumber } from "./numerology";
+import {
+  compoundDay,
+  personalDayForLocalDate,
+  birthNumber,
+  type LocalDateParts,
+} from "./numerology";
 
 export interface CalendarDay {
   date: string;
@@ -58,20 +63,26 @@ export function computeCalendar(args: {
   while (cursor <= endDt) {
     const dateStr = cursor.toISODate()!;
     const noonUtc = cursor.set({ hour: 12 }).toUTC().toJSDate();
+    const localDate: LocalDateParts = {
+      year: cursor.year,
+      month: cursor.month,
+      day: cursor.day,
+    };
     const planets = bodyLongitudes(noonUtc);
     const sun = planets.find((p) => p.body === "Sun")!;
     const moon = planets.find((p) => p.body === "Moon")!;
     const { angle, name } = lunarPhaseInfo(sun.longitude, moon.longitude);
     const sw = computeSacredWindows({
       date: noonUtc,
+      localDate,
       natal: insights.chart,
       natalBirthDate: profile.birthDate,
       dailyName: profile.dailyName,
     });
-    const personalDay = personalDayForDate(profile.birthDate, noonUtc);
+    const personalDay = personalDayForLocalDate(profile.birthDate, localDate);
     const userBirthNum = birthNumber(profile.birthDate);
     const birthEcho =
-      noonUtc.getUTCDate() === compoundDay(profile.birthDate)
+      localDate.day === compoundDay(profile.birthDate)
         ? `Birth-day echo (compound ${compoundDay(profile.birthDate)}).`
         : null;
     const compoundHarmonic =

@@ -3,6 +3,8 @@ import {
   useGetMyCalendar,
   useGetMyCalendarWindow,
   getGetMyCalendarWindowQueryKey,
+  type CalendarDay,
+  type SacredWindow,
 } from "@workspace/api-client-react";
 import {
   format,
@@ -131,7 +133,7 @@ export default function CalendarPage() {
   });
 
   const dayMap = useMemo(() => {
-    const m = new Map<string, NonNullable<typeof calendar>["days"][number]>();
+    const m = new Map<string, CalendarDay>();
     calendar?.days?.forEach((d) => m.set(d.date, d));
     return m;
   }, [calendar]);
@@ -401,7 +403,7 @@ export default function CalendarPage() {
                       Sacred Windows
                     </h4>
                     <div className="space-y-3">
-                      {dayDetails.sacredWindows.map((w: any, i: number) => (
+                      {dayDetails.sacredWindows.map((w: SacredWindow, i: number) => (
                         <button
                           key={i}
                           onClick={() =>

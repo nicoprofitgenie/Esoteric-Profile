@@ -17,7 +17,12 @@ import {
 } from "./astrology/constants";
 import type { ComputedChart } from "./astrology/chart";
 import { bodyLongitudes } from "./astrology/ephemeris";
-import { compoundDay, personalDayForDate, birthNumber } from "./numerology";
+import {
+  compoundDay,
+  personalDayForLocalDate,
+  birthNumber,
+  type LocalDateParts,
+} from "./numerology";
 
 export interface SacredWindow {
   name: string;
@@ -29,7 +34,12 @@ export interface DayContext {
   natal: ComputedChart;
   natalBirthDate: string;
   dailyName: string;
+  /** Instant used for ephemeris lookups (typically local-noon converted to UTC). */
   date: Date;
+  /** The user's local calendar date components — required so numerology and
+   *  birth-day-echo checks operate on the user's actual day rather than the
+   *  UTC day, which can be off by one in extreme zones (UTC±12+). */
+  localDate: LocalDateParts;
 }
 
 export function computeSacredWindows(ctx: DayContext): SacredWindow[] {
@@ -66,7 +76,10 @@ export function computeSacredWindows(ctx: DayContext): SacredWindow[] {
   }
 
   // 3. Compound harmonic window
-  const personalDay = personalDayForDate(ctx.natalBirthDate, ctx.date);
+  const personalDay = personalDayForLocalDate(
+    ctx.natalBirthDate,
+    ctx.localDate,
+  );
   const userBirth = birthNumber(ctx.natalBirthDate);
   if (personalDay === userBirth) {
     out.push({
@@ -75,7 +88,7 @@ export function computeSacredWindows(ctx: DayContext): SacredWindow[] {
       description: `Personal day ${personalDay} matches your birth number ${userBirth}.`,
     });
   }
-  const todayCompound = ctx.date.getUTCDate();
+  const todayCompound = ctx.localDate.day;
   if (todayCompound === compoundDay(ctx.natalBirthDate)) {
     out.push({
       name: "Birth date echo",

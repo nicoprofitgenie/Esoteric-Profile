@@ -17,9 +17,10 @@ import { bodyLongitudes } from "./astrology/ephemeris";
 import type { HumanDesignData } from "./humanDesign";
 import {
   birthNumber,
-  personalDayForDate,
+  personalDayForLocalDate,
   monthTriad,
   compoundDay,
+  type LocalDateParts,
 } from "./numerology";
 import {
   computeSacredWindows,
@@ -189,6 +190,11 @@ export function computeDailyResonance(args: {
 }): DailyResonance {
   const dt = DateTime.fromISO(args.date, { zone: args.timezone });
   const noonUtc = dt.set({ hour: 12 }).toUTC().toJSDate();
+  const localDate: LocalDateParts = {
+    year: dt.year,
+    month: dt.month,
+    day: dt.day,
+  };
 
   const transits = bodyLongitudes(noonUtc);
   const tSun = transits.find((p) => p.body === "Sun")!;
@@ -198,7 +204,7 @@ export function computeDailyResonance(args: {
   const moonSignDeg = tMoon.longitude - Math.floor(tMoon.longitude / 30) * 30;
 
   // Numerology component
-  const personalDay = personalDayForDate(args.natalBirthDate, noonUtc);
+  const personalDay = personalDayForLocalDate(args.natalBirthDate, localDate);
   const triad = monthTriad(args.natalBirthDate);
   const triadSet = new Set(triad.split("-").map(Number));
   const userBirthNum = birthNumber(args.natalBirthDate);
@@ -233,6 +239,7 @@ export function computeDailyResonance(args: {
   // Compound bonus
   const sacredWindows = computeSacredWindows({
     date: noonUtc,
+    localDate,
     natal: args.natal,
     natalBirthDate: args.natalBirthDate,
     dailyName: args.dailyName,
@@ -266,7 +273,7 @@ export function computeDailyResonance(args: {
 
   const eclipse = isEclipseWindow(noonUtc);
   const birthEcho =
-    noonUtc.getUTCDate() === compoundDay(args.natalBirthDate)
+    localDate.day === compoundDay(args.natalBirthDate)
       ? `Today's calendar day echoes your natal compound day (${compoundDay(args.natalBirthDate)}).`
       : null;
   const compoundHarmonic =
@@ -487,21 +494,21 @@ function projectNextHighSignalWindow(args: {
   dailyName: string;
   horizonDays: number;
 }): NextWindow | null {
-  const startMs = args.today.getTime();
-  const dayMs = 86400_000;
+  // Walk the user's local calendar, not the UTC calendar — otherwise users in
+  // extreme zones (UTC+13/+14, UTC-12) would see horizons offset by a day.
+  const todayLocal = DateTime.fromJSDate(args.today, { zone: args.timezone });
   // Skip today (we already report sacredWindows for today separately).
   for (let offset = 1; offset <= args.horizonDays; offset++) {
-    const candidate = new Date(startMs + offset * dayMs);
-    const candidateNoon = new Date(
-      Date.UTC(
-        candidate.getUTCFullYear(),
-        candidate.getUTCMonth(),
-        candidate.getUTCDate(),
-        12,
-      ),
-    );
+    const candidateLocal = todayLocal.plus({ days: offset });
+    const candidateNoon = candidateLocal.set({ hour: 12 }).toUTC().toJSDate();
+    const localDate: LocalDateParts = {
+      year: candidateLocal.year,
+      month: candidateLocal.month,
+      day: candidateLocal.day,
+    };
     const ws = computeSacredWindows({
       date: candidateNoon,
+      localDate,
       natal: args.natal,
       natalBirthDate: args.natalBirthDate,
       dailyName: args.dailyName,
@@ -510,7 +517,7 @@ function projectNextHighSignalWindow(args: {
       ws.find((w) => w.intensity === "high") ??
       ws.find((w) => w.intensity === "medium");
     if (high) {
-      const isoDate = candidateNoon.toISOString().split("T")[0]!;
+      const isoDate = candidateLocal.toISODate()!;
       return {
         name: high.name,
         date: isoDate,

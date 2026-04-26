@@ -82,22 +82,37 @@ export function monthTriad(birthDateIso: string): "1-5-7" | "2-4-8" | "3-6-9" {
   return "3-6-9";
 }
 
-export function personalYearForDate(birthDateIso: string, today: Date) {
+/** A calendar date in the user's local zone — never derived from UTC fields. */
+export interface LocalDateParts {
+  year: number;
+  month: number; // 1-12
+  day: number; // 1-31
+}
+
+export function personalYearForLocalDate(
+  birthDateIso: string,
+  parts: LocalDateParts,
+) {
   const [, m, d] = birthDateIso.split("-").map(Number) as [
     number,
     number,
     number,
   ];
-  const year = today.getUTCFullYear();
-  const sum = String(year).split("").reduce((a, b) => a + Number(b), 0) + m + d;
+  const sum =
+    String(parts.year)
+      .split("")
+      .reduce((a, b) => a + Number(b), 0) +
+    m +
+    d;
   return reduceToSingle(sum);
 }
 
-export function personalDayForDate(birthDateIso: string, today: Date) {
-  const py = personalYearForDate(birthDateIso, today);
-  const m = today.getUTCMonth() + 1;
-  const d = today.getUTCDate();
-  return reduceToSingle(py + m + d);
+export function personalDayForLocalDate(
+  birthDateIso: string,
+  parts: LocalDateParts,
+) {
+  const py = personalYearForLocalDate(birthDateIso, parts);
+  return reduceToSingle(py + parts.month + parts.day);
 }
 
 /**
@@ -248,8 +263,18 @@ export interface NumerologyData {
 export function computeNumerology(
   dailyName: string,
   birthDateIso: string,
-  referenceDate: Date = new Date(),
+  referenceParts?: LocalDateParts,
 ): NumerologyData {
+  const parts: LocalDateParts =
+    referenceParts ??
+    (() => {
+      const now = new Date();
+      return {
+        year: now.getUTCFullYear(),
+        month: now.getUTCMonth() + 1,
+        day: now.getUTCDate(),
+      };
+    })();
   const exp = expressionNumber(dailyName);
   const soul = soulUrgeNumber(dailyName);
   const pers = personalityNumber(dailyName);
@@ -274,7 +299,7 @@ export function computeNumerology(
     birthNumber: bn,
     compoundDay: cd,
     monthTriad: monthTriad(birthDateIso),
-    personalYear: personalYearForDate(birthDateIso, referenceDate),
+    personalYear: personalYearForLocalDate(birthDateIso, parts),
     fourEightWarning: warning,
     scholarReadings: {
       birthNumber: chaldeanReadings(cd),
