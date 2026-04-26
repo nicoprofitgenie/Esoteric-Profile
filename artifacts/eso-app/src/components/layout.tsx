@@ -1,17 +1,43 @@
 import { Link, useLocation } from "wouter";
 import { UserButton } from "@clerk/react";
-import { Calendar, Compass, FileText, LayoutDashboard } from "lucide-react";
-import { useGetMyProfile } from "@workspace/api-client-react";
+import { Calendar, Compass, FileText, LayoutDashboard, ShieldCheck } from "lucide-react";
+import {
+  useGetMyProfile,
+  useGetMyIsOperator,
+  getGetMyIsOperatorQueryKey,
+} from "@workspace/api-client-react";
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const { data: profileEnv } = useGetMyProfile();
+  // Operator status drives the visibility of the triage link below. We let
+  // it default to false on error/loading so non-operators (and any transient
+  // failure) never see the link — the API itself is still the source of
+  // truth for actual access (it returns 403/503 from /api/admin/*).
+  const { data: isOperatorEnv } = useGetMyIsOperator({
+    query: {
+      retry: false,
+      staleTime: 5 * 60 * 1000,
+      queryKey: getGetMyIsOperatorQueryKey(),
+    },
+  });
+  const isOperator = isOperatorEnv?.isOperator === true;
 
   const navItems = [
-    { href: "/today", label: "Today", icon: LayoutDashboard },
-    { href: "/chart", label: "Chart", icon: Compass },
-    { href: "/calendar", label: "Calendar", icon: Calendar },
-    { href: "/foundation", label: "Foundation", icon: FileText },
+    { href: "/today", label: "Today", icon: LayoutDashboard, testId: "nav-today" },
+    { href: "/chart", label: "Chart", icon: Compass, testId: "nav-chart" },
+    { href: "/calendar", label: "Calendar", icon: Calendar, testId: "nav-calendar" },
+    { href: "/foundation", label: "Foundation", icon: FileText, testId: "nav-foundation" },
+    ...(isOperator
+      ? [
+          {
+            href: "/admin/foundation-audits",
+            label: "Audits",
+            icon: ShieldCheck,
+            testId: "nav-admin-audits",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -27,11 +53,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
           <div className="flex flex-row md:flex-col gap-2 overflow-x-auto md:overflow-visible pb-2 md:pb-0 w-full md:mt-8">
             {navItems.map((item) => {
-              const isActive = location === item.href;
+              const isActive =
+                location === item.href || location.startsWith(`${item.href}/`);
               const Icon = item.icon;
               return (
                 <Link key={item.href} href={item.href}>
                   <div
+                    data-testid={item.testId}
                     className={`flex items-center gap-3 px-4 py-3 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                       isActive
                         ? "bg-primary/10 text-primary border border-primary/20"

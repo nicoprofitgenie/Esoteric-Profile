@@ -71,6 +71,25 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /me/is-operator:
+    get:
+      operationId: getMyIsOperator
+      tags: [profile]
+      summary: Whether the current user is on the operator allowlist
+      description: |
+        Returns a boolean used by the app shell to decide whether to render
+        the discoverable link to the operator triage surface. Returns
+        `false` for non-operators and when the allowlist is unconfigured —
+        the allowlist itself never leaves the server.
+      responses:
+        "200":
+          description: Operator status for the current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IsOperatorPayload"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /me/insights:
     get:
       operationId: getMyInsights
@@ -353,6 +372,12 @@ components:
         chartHash:
           type: string
           description: Stable hash over birth inputs; cache key for derived data
+    IsOperatorPayload:
+      type: object
+      required: [isOperator]
+      properties:
+        isOperator:
+          type: boolean
     UpsertProfileBody:
       type: object
       required:

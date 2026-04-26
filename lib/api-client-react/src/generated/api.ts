@@ -27,6 +27,7 @@ import type {
   GetMyDailyParams,
   HealthStatus,
   InsightsPayload,
+  IsOperatorPayload,
   ProfileEnvelope,
   SearchLocations200,
   SearchLocationsParams,
@@ -282,6 +283,86 @@ export const useUpsertMyProfile = <
 > => {
   return useMutation(getUpsertMyProfileMutationOptions(options));
 };
+
+/**
+ * Returns a boolean used by the app shell to decide whether to render
+the discoverable link to the operator triage surface. Returns
+`false` for non-operators and when the allowlist is unconfigured —
+the allowlist itself never leaves the server.
+
+ * @summary Whether the current user is on the operator allowlist
+ */
+export const getGetMyIsOperatorUrl = () => {
+  return `/api/me/is-operator`;
+};
+
+export const getMyIsOperator = async (
+  options?: RequestInit,
+): Promise<IsOperatorPayload> => {
+  return customFetch<IsOperatorPayload>(getGetMyIsOperatorUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetMyIsOperatorQueryKey = () => {
+  return [`/api/me/is-operator`] as const;
+};
+
+export const getGetMyIsOperatorQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMyIsOperator>>,
+  TError = ErrorType<UnauthorizedResponse>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getMyIsOperator>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetMyIsOperatorQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyIsOperator>>> = ({
+    signal,
+  }) => getMyIsOperator({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMyIsOperator>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetMyIsOperatorQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMyIsOperator>>
+>;
+export type GetMyIsOperatorQueryError = ErrorType<UnauthorizedResponse>;
+
+/**
+ * @summary Whether the current user is on the operator allowlist
+ */
+
+export function useGetMyIsOperator<
+  TData = Awaited<ReturnType<typeof getMyIsOperator>>,
+  TError = ErrorType<UnauthorizedResponse>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getMyIsOperator>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetMyIsOperatorQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Get computed astrology / numerology / Human Design / Vedic / Jungian insights for the current user

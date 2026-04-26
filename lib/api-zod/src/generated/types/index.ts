@@ -26,6 +26,7 @@ export * from "./hdGate";
 export * from "./healthStatus";
 export * from "./humanDesignData";
 export * from "./insightsPayload";
+export * from "./isOperatorPayload";
 export * from "./jungianData";
 export * from "./locationResult";
 export * from "./nextWindow";

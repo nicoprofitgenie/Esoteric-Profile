@@ -108,6 +108,18 @@ export const UpsertMyProfileResponse = zod.object({
 });
 
 /**
+ * Returns a boolean used by the app shell to decide whether to render
+the discoverable link to the operator triage surface. Returns
+`false` for non-operators and when the allowlist is unconfigured —
+the allowlist itself never leaves the server.
+
+ * @summary Whether the current user is on the operator allowlist
+ */
+export const GetMyIsOperatorResponse = zod.object({
+  isOperator: zod.boolean(),
+});
+
+/**
  * @summary Get computed astrology / numerology / Human Design / Vedic / Jungian insights for the current user
  */
 export const GetMyInsightsResponse = zod.object({

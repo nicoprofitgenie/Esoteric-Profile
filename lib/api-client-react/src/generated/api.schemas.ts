@@ -45,6 +45,10 @@ export interface ProfileEnvelope {
   profile: Profile | null;
 }
 
+export interface IsOperatorPayload {
+  isOperator: boolean;
+}
+
 export interface UpsertProfileBody {
   /** @minLength 1 */
   dailyName: string;

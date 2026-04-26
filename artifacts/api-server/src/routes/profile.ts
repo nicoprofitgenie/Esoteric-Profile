@@ -4,6 +4,7 @@ import { DateTime } from "luxon";
 import { UpsertMyProfileBody } from "@workspace/api-zod";
 
 import { requireAuth, type AuthedRequest } from "../middlewares/requireAuth";
+import { isOperatorUserId } from "../middlewares/requireOperator";
 import {
   getProfileByUserId,
   profileToPayload,
@@ -58,6 +59,20 @@ router.get("/me/profile", requireAuth, async (req, res) => {
   const userId = (req as AuthedRequest).userId;
   const profile = await getProfileByUserId(userId);
   res.json({ profile: profile ? profileToPayload(profile) : null });
+});
+
+/**
+ * Tells the client whether the signed-in user is on the operator allowlist.
+ * Used by the app shell to decide whether to render the discoverable link
+ * to `/admin/foundation-audits`. Returns `false` (not 503) when the
+ * allowlist is unset or the user is not on it, so non-operators see no
+ * trace of the surface — including no error states that would imply the
+ * surface exists. The endpoint exposes ONLY the boolean; the allowlist
+ * itself never leaves the server.
+ */
+router.get("/me/is-operator", requireAuth, (req, res) => {
+  const userId = (req as AuthedRequest).userId;
+  res.json({ isOperator: isOperatorUserId(userId) });
 });
 
 router.put("/me/profile", requireAuth, async (req, res) => {
