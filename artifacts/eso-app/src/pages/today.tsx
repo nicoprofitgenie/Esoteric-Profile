@@ -8,16 +8,34 @@ import { format } from "date-fns";
 import { Loader2, Info, ChevronDown, ChevronRight } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
+/**
+ * Return today's calendar date (YYYY-MM-DD) as it reads in the supplied
+ * IANA timezone. Using `toISOString` would key off UTC and could be off-by-one
+ * for users east or west of UTC.
+ */
+function todayInZone(timeZone: string): string {
+  try {
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    return fmt.format(new Date());
+  } catch {
+    return new Date().toISOString().split("T")[0]!;
+  }
+}
+
 export default function Today() {
   const [whyOpen, setWhyOpen] = useState(false);
   const { data: profileEnv, isLoading: isProfileLoading } = useGetMyProfile();
   const profile = profileEnv?.profile;
 
-  const todayStr = new Date().toISOString().split("T")[0]; // Simple fallback
-  const tz = profile?.birthTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const tz =
+    profile?.birthTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const todayStr = todayInZone(tz);
 
-  // Ideally we use a precise date string for the user's timezone, but for now we pass todayStr
-  // The API uses the user's birth timezone if tz is not provided, but we pass it explicitly.
   const { data: daily, isLoading: isDailyLoading, error } = useGetMyDaily(
     { date: todayStr, tz },
     {

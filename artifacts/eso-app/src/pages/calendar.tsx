@@ -1,13 +1,39 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   useGetMyCalendar,
   useGetMyCalendarWindow,
   getGetMyCalendarWindowQueryKey,
 } from "@workspace/api-client-react";
-import { format, addDays, subDays, startOfWeek, parseISO } from "date-fns";
-import { Loader2, ChevronLeft, ChevronRight, Moon, AlertTriangle, BookOpen } from "lucide-react";
+import {
+  format,
+  addDays,
+  subDays,
+  startOfWeek,
+  endOfWeek,
+  startOfMonth,
+  endOfMonth,
+  addMonths,
+  subMonths,
+  parseISO,
+} from "date-fns";
+import {
+  Loader2,
+  ChevronLeft,
+  ChevronRight,
+  Moon,
+  AlertTriangle,
+  BookOpen,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+
+type View = "week" | "month";
 
 type SelectedWindow = {
   date: string;
@@ -24,12 +50,15 @@ function inferKind(windowName: string): SelectedWindow["kind"] {
   return "sacred";
 }
 
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
 export default function CalendarPage() {
-  // Start with current week
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [isMonthView, setIsMonthView] = useState(false);
+  const [view, setView] = useState<View>("week");
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  const [selectedWindow, setSelectedWindow] = useState<SelectedWindow | null>(null);
+  const [selectedWindow, setSelectedWindow] = useState<SelectedWindow | null>(
+    null,
+  );
 
   const windowQuery = useGetMyCalendarWindow(
     selectedWindow
@@ -53,78 +82,163 @@ export default function CalendarPage() {
     },
   );
 
-  // Determine range based on view
-  const daysToFetch = isMonthView ? 28 : 7;
-  const startDate = isMonthView ? currentDate : startOfWeek(currentDate, { weekStartsOn: 1 });
-  const endDate = addDays(startDate, daysToFetch - 1);
+  // Compute the visible date range for the chosen view.
+  const { rangeStart, rangeEnd, gridDates, monthStart, monthEnd } =
+    useMemo(() => {
+      if (view === "week") {
+        const start = startOfWeek(currentDate, { weekStartsOn: 0 });
+        const end = endOfWeek(currentDate, { weekStartsOn: 0 });
+        const dates: Date[] = [];
+        for (let d = new Date(start); d <= end; d = addDays(d, 1)) {
+          dates.push(new Date(d));
+        }
+        return {
+          rangeStart: start,
+          rangeEnd: end,
+          gridDates: dates,
+          monthStart: start,
+          monthEnd: end,
+        };
+      }
+      // Month view: anchored to the first/last week containing this month so
+      // the grid aligns to weekdays (true calendar month, not a 28-day strip).
+      const mStart = startOfMonth(currentDate);
+      const mEnd = endOfMonth(currentDate);
+      const gridStart = startOfWeek(mStart, { weekStartsOn: 0 });
+      const gridEnd = endOfWeek(mEnd, { weekStartsOn: 0 });
+      const dates: Date[] = [];
+      for (let d = new Date(gridStart); d <= gridEnd; d = addDays(d, 1)) {
+        dates.push(new Date(d));
+      }
+      return {
+        rangeStart: gridStart,
+        rangeEnd: gridEnd,
+        gridDates: dates,
+        monthStart: mStart,
+        monthEnd: mEnd,
+      };
+    }, [currentDate, view]);
 
-  const startStr = format(startDate, "yyyy-MM-dd");
-  const endStr = format(endDate, "yyyy-MM-dd");
+  const startStr = format(rangeStart, "yyyy-MM-dd");
+  const endStr = format(rangeEnd, "yyyy-MM-dd");
 
   const { data: calendar, isLoading } = useGetMyCalendar({
     start: startStr,
-    end: endStr
+    end: endStr,
   });
 
-  const navigate = (direction: 'prev' | 'next') => {
-    const amount = isMonthView ? 28 : 7;
-    setCurrentDate(direction === 'next' ? addDays(currentDate, amount) : subDays(currentDate, amount));
+  const dayMap = useMemo(() => {
+    const m = new Map<string, NonNullable<typeof calendar>["days"][number]>();
+    calendar?.days?.forEach((d) => m.set(d.date, d));
+    return m;
+  }, [calendar]);
+
+  const navigate = (direction: "prev" | "next") => {
+    if (view === "week") {
+      setCurrentDate(
+        direction === "next" ? addDays(currentDate, 7) : subDays(currentDate, 7),
+      );
+    } else {
+      setCurrentDate(
+        direction === "next"
+          ? addMonths(currentDate, 1)
+          : subMonths(currentDate, 1),
+      );
+    }
   };
 
-  const dayDetails = selectedDay && calendar?.days?.find(d => d.date === selectedDay);
+  const dayDetails = selectedDay ? dayMap.get(selectedDay) : undefined;
 
-  const renderCell = (day: any, i: number) => {
-    const isToday = day.date === format(new Date(), "yyyy-MM-dd");
-    
+  const headerLabel =
+    view === "week"
+      ? `${format(rangeStart, "MMM d")} – ${format(rangeEnd, "MMM d, yyyy")}`
+      : format(monthStart, "MMMM yyyy");
+
+  const renderCell = (date: Date) => {
+    const dateStr = format(date, "yyyy-MM-dd");
+    const day = dayMap.get(dateStr);
+    const isToday = dateStr === format(new Date(), "yyyy-MM-dd");
+    const inMonth =
+      view === "week" ? true : date >= monthStart && date <= monthEnd;
+
+    if (!day) {
+      return (
+        <div
+          key={dateStr}
+          className={`relative min-h-[110px] p-2 border border-border/30 rounded-lg bg-background/30 ${inMonth ? "" : "opacity-30"}`}
+        >
+          <span className="text-xs text-muted-foreground">
+            {format(date, "d")}
+          </span>
+        </div>
+      );
+    }
+
     return (
-      <div 
-        key={day.date} 
-        onClick={() => setSelectedDay(day.date)}
+      <div
+        key={dateStr}
+        onClick={() => setSelectedDay(dateStr)}
         className={`
-          relative min-h-[120px] p-3 border border-border/50 bg-card/40 rounded-xl cursor-pointer
+          relative min-h-[110px] p-3 border rounded-xl cursor-pointer
           transition-all duration-300 hover:bg-card hover:border-primary/30 group
           ${day.mercuryRetrograde ? "overflow-hidden" : ""}
+          ${inMonth ? "bg-card/40 border-border/50" : "bg-background/30 border-border/20 opacity-60"}
           ${isToday ? "ring-1 ring-primary border-primary/50" : ""}
         `}
       >
-        {/* Subtle stripes for Mercury Rx */}
         {day.mercuryRetrograde && (
-          <div className="absolute inset-0 opacity-10 pointer-events-none" 
-               style={{ backgroundImage: 'repeating-linear-gradient(45deg, transparent, transparent 10px, currentColor 10px, currentColor 12px)', color: 'var(--color-primary)' }} 
+          <div
+            className="absolute inset-0 opacity-10 pointer-events-none"
+            style={{
+              backgroundImage:
+                "repeating-linear-gradient(45deg, transparent, transparent 10px, currentColor 10px, currentColor 12px)",
+              color: "var(--color-primary)",
+            }}
           />
         )}
-        
-        {/* Header: Date + Moon */}
+
         <div className="flex justify-between items-start z-10 relative">
           <div className="flex flex-col">
-            <span className={`text-sm font-medium ${isToday ? "text-primary" : "text-foreground"}`}>
-              {format(parseISO(day.date), "EEE d")}
+            <span
+              className={`text-sm font-medium ${isToday ? "text-primary" : "text-foreground"}`}
+            >
+              {view === "week" ? format(date, "EEE d") : format(date, "d")}
             </span>
-            <span className="text-[10px] text-muted-foreground tracking-widest uppercase mt-0.5">{day.moonSign}</span>
+            <span className="text-[10px] text-muted-foreground tracking-widest uppercase mt-0.5">
+              {day.moonSign}
+            </span>
           </div>
-          
+
           <div className="flex items-center gap-1.5" title={day.lunarPhase}>
             <div className="w-4 h-4 rounded-full border border-border relative overflow-hidden bg-background">
-              {/* Approximating lunar phase visually based on angle could go here, for now simple representation */}
-              <div className="absolute inset-0 bg-primary/40" style={{ opacity: day.lunarPhaseAngle / 360 }} />
+              <div
+                className="absolute inset-0 bg-primary/40"
+                style={{ opacity: day.lunarPhaseAngle / 360 }}
+              />
             </div>
           </div>
         </div>
 
-        {/* Resonance Score Ring (Mini) */}
         <div className="absolute bottom-3 right-3 w-8 h-8 rounded-full border border-border flex items-center justify-center bg-background/50 backdrop-blur-sm z-10">
-          <span className="text-[10px] font-medium text-foreground">{day.dailyScore}</span>
+          <span className="text-[10px] font-medium text-foreground">
+            {day.dailyScore}
+          </span>
         </div>
 
-        {/* Indicators */}
         <div className="absolute bottom-3 left-3 flex flex-col gap-1 z-10">
           {day.sacredWindows.length > 0 && (
-            <div className="w-5 h-5 rounded bg-primary/20 text-primary flex items-center justify-center text-[10px] font-bold" title={`${day.sacredWindows.length} Sacred Windows`}>
+            <div
+              className="w-5 h-5 rounded bg-primary/20 text-primary flex items-center justify-center text-[10px] font-bold"
+              title={`${day.sacredWindows.length} Sacred Windows`}
+            >
               ★{day.sacredWindows.length}
             </div>
           )}
           {day.eclipseWindow && (
-            <div className="w-5 h-5 rounded bg-purple-500/20 text-purple-400 flex items-center justify-center" title="Eclipse Window">
+            <div
+              className="w-5 h-5 rounded bg-purple-500/20 text-purple-400 flex items-center justify-center"
+              title="Eclipse Window"
+            >
               <Moon size={12} />
             </div>
           )}
@@ -135,39 +249,52 @@ export default function CalendarPage() {
 
   return (
     <div className="space-y-8 animate-in fade-in duration-1000 pb-20">
-      
-      {/* Header & Controls */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-3xl font-serif text-foreground">The Calendar</h1>
-          <p className="text-muted-foreground font-light text-sm mt-1">Energetic weather and sacred timing.</p>
+          <p className="text-muted-foreground font-light text-sm mt-1">
+            Energetic weather and sacred timing.
+          </p>
         </div>
 
         <div className="flex items-center gap-4">
           <div className="flex items-center bg-card border border-border rounded-lg p-1">
-            <Button 
-              variant="ghost" 
-              size="sm" 
-              className={`h-7 px-3 text-xs ${!isMonthView ? "bg-secondary text-foreground" : "text-muted-foreground"}`}
-              onClick={() => setIsMonthView(false)}
+            <Button
+              variant="ghost"
+              size="sm"
+              className={`h-7 px-3 text-xs ${view === "week" ? "bg-secondary text-foreground" : "text-muted-foreground"}`}
+              onClick={() => setView("week")}
             >
               Week
             </Button>
-            <Button 
-              variant="ghost" 
-              size="sm" 
-              className={`h-7 px-3 text-xs ${isMonthView ? "bg-secondary text-foreground" : "text-muted-foreground"}`}
-              onClick={() => setIsMonthView(true)}
+            <Button
+              variant="ghost"
+              size="sm"
+              className={`h-7 px-3 text-xs ${view === "month" ? "bg-secondary text-foreground" : "text-muted-foreground"}`}
+              onClick={() => setView("month")}
             >
-              28 Days
+              Month
             </Button>
           </div>
 
           <div className="flex items-center gap-1">
-            <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => navigate('prev')}>
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => navigate("prev")}
+            >
               <ChevronLeft size={16} />
             </Button>
-            <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => navigate('next')}>
+            <div className="px-3 text-sm text-muted-foreground tabular-nums min-w-[10rem] text-center">
+              {headerLabel}
+            </div>
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => navigate("next")}
+            >
               <ChevronRight size={16} />
             </Button>
           </div>
@@ -179,13 +306,24 @@ export default function CalendarPage() {
           <Loader2 className="w-8 h-8 animate-spin text-primary" />
         </div>
       ) : (
-        <div className={`grid gap-4 ${isMonthView ? "grid-cols-2 sm:grid-cols-4 lg:grid-cols-7" : "grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-7"}`}>
-          {calendar?.days?.map(renderCell)}
+        <div className="space-y-2">
+          <div className="grid grid-cols-7 gap-2 px-1 text-[10px] tracking-widest uppercase text-muted-foreground">
+            {WEEKDAYS.map((d) => (
+              <div key={d} className="text-center">
+                {d}
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-2">
+            {gridDates.map(renderCell)}
+          </div>
         </div>
       )}
 
-      {/* Side Panel / Dialog for Day Details */}
-      <Dialog open={!!selectedDay} onOpenChange={(open) => !open && setSelectedDay(null)}>
+      <Dialog
+        open={!!selectedDay}
+        onOpenChange={(open) => !open && setSelectedDay(null)}
+      >
         <DialogContent className="sm:max-w-md bg-card border-border">
           {dayDetails && (
             <>
@@ -197,13 +335,16 @@ export default function CalendarPage() {
                   {format(parseISO(dayDetails.date), "EEEE, MMMM do")}
                 </DialogTitle>
                 <DialogDescription className="flex items-center gap-3 pt-2">
-                  <span className="px-2 py-0.5 bg-secondary/50 rounded text-xs">{dayDetails.moonSign} Moon</span>
-                  <span className="px-2 py-0.5 bg-secondary/50 rounded text-xs">{dayDetails.lunarPhase}</span>
+                  <span className="px-2 py-0.5 bg-secondary/50 rounded text-xs">
+                    {dayDetails.moonSign} Moon
+                  </span>
+                  <span className="px-2 py-0.5 bg-secondary/50 rounded text-xs">
+                    {dayDetails.lunarPhase}
+                  </span>
                 </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-6">
-                {/* Flags */}
                 {(dayDetails.mercuryRetrograde || dayDetails.eclipseWindow) && (
                   <div className="flex flex-wrap gap-2 border-b border-border/50 pb-4">
                     {dayDetails.mercuryRetrograde && (
@@ -219,10 +360,11 @@ export default function CalendarPage() {
                   </div>
                 )}
 
-                {/* Sacred Windows */}
                 {dayDetails.sacredWindows.length > 0 ? (
                   <div className="space-y-4">
-                    <h4 className="text-xs tracking-widest uppercase text-primary/80 font-medium">Sacred Windows</h4>
+                    <h4 className="text-xs tracking-widest uppercase text-primary/80 font-medium">
+                      Sacred Windows
+                    </h4>
                     <div className="space-y-3">
                       {dayDetails.sacredWindows.map((w: any, i: number) => (
                         <button
@@ -239,11 +381,18 @@ export default function CalendarPage() {
                           <div className="flex justify-between items-center mb-1">
                             <span className="font-medium text-sm text-foreground flex items-center gap-2">
                               {w.name}
-                              <BookOpen size={12} className="text-primary/60 group-hover:text-primary" />
+                              <BookOpen
+                                size={12}
+                                className="text-primary/60 group-hover:text-primary"
+                              />
                             </span>
-                            <span className="text-[10px] uppercase text-primary border border-primary/20 px-1.5 rounded">{w.intensity}</span>
+                            <span className="text-[10px] uppercase text-primary border border-primary/20 px-1.5 rounded">
+                              {w.intensity}
+                            </span>
                           </div>
-                          <p className="text-xs text-muted-foreground leading-relaxed">{w.description}</p>
+                          <p className="text-xs text-muted-foreground leading-relaxed">
+                            {w.description}
+                          </p>
                         </button>
                       ))}
                     </div>
@@ -271,8 +420,10 @@ export default function CalendarPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Window-detail reading dialog */}
-      <Dialog open={!!selectedWindow} onOpenChange={(open) => !open && setSelectedWindow(null)}>
+      <Dialog
+        open={!!selectedWindow}
+        onOpenChange={(open) => !open && setSelectedWindow(null)}
+      >
         <DialogContent className="sm:max-w-lg bg-card border-border max-h-[85vh] overflow-y-auto">
           <DialogHeader className="mb-2">
             <div className="text-xs tracking-widest uppercase text-muted-foreground mb-1">
@@ -314,14 +465,16 @@ export default function CalendarPage() {
               .map((p: string) => p.trim())
               .filter(Boolean)
               .map((paragraph: string, i: number) => (
-                <p key={i} className="text-foreground/90 font-light leading-relaxed text-[0.95rem]">
+                <p
+                  key={i}
+                  className="text-foreground/90 font-light leading-relaxed text-[0.95rem]"
+                >
                   {paragraph}
                 </p>
               ))}
           </div>
         </DialogContent>
       </Dialog>
-
     </div>
   );
 }

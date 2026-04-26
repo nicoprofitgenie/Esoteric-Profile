@@ -56,6 +56,7 @@ export const BODIES = [
   "Neptune",
   "Pluto",
   "NorthNode",
+  "Chiron",
 ] as const;
 export type Body = (typeof BODIES)[number];
 

@@ -17,6 +17,7 @@ export const dailyResonanceTable = pgTable(
     clerkUserId: text("clerk_user_id").notNull(),
     chartHash: text("chart_hash").notNull(),
     date: text("date").notNull(),
+    timezone: text("timezone").notNull().default(""),
     score: integer("score").notNull(),
     payload: jsonb("payload").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -24,10 +25,11 @@ export const dailyResonanceTable = pgTable(
       .defaultNow(),
   },
   (table) => ({
-    userDateIdx: uniqueIndex("daily_resonance_user_date_idx").on(
+    userDateIdx: uniqueIndex("daily_resonance_user_date_tz_idx").on(
       table.clerkUserId,
       table.chartHash,
       table.date,
+      table.timezone,
     ),
   }),
 );

@@ -279,11 +279,16 @@ function closingParagraph(
   return `Authority cue: ${hd} Recommended: ${actions} Contraindication: ${contra} (${intensity}). ${dailyName}, the day will not feel different from the inside; the difference is whether you let the field hold the shape you have been holding alone.`;
 }
 
-/** Daily-resonance 24h cache: store payload by (clerkUserId, chartHash, date). */
+/**
+ * Daily-resonance 24h cache: keyed by (clerkUserId, chartHash, date, timezone)
+ * so that requests with an alternate `tz` query param do not return a cached
+ * result computed for a different zone.
+ */
 export async function getCachedDaily(args: {
   clerkUserId: string;
   chartHash: string;
   date: string;
+  timezone: string;
 }): Promise<unknown | null> {
   const rows = await db
     .select()
@@ -293,6 +298,7 @@ export async function getCachedDaily(args: {
         eq(dailyResonanceTable.clerkUserId, args.clerkUserId),
         eq(dailyResonanceTable.chartHash, args.chartHash),
         eq(dailyResonanceTable.date, args.date),
+        eq(dailyResonanceTable.timezone, args.timezone),
       ),
     )
     .limit(1);
@@ -308,6 +314,7 @@ export async function setCachedDaily(args: {
   clerkUserId: string;
   chartHash: string;
   date: string;
+  timezone: string;
   score: number;
   payload: unknown;
 }): Promise<void> {
@@ -317,6 +324,7 @@ export async function setCachedDaily(args: {
       clerkUserId: args.clerkUserId,
       chartHash: args.chartHash,
       date: args.date,
+      timezone: args.timezone,
       score: args.score,
       payload: args.payload as never,
     })
@@ -325,6 +333,7 @@ export async function setCachedDaily(args: {
         dailyResonanceTable.clerkUserId,
         dailyResonanceTable.chartHash,
         dailyResonanceTable.date,
+        dailyResonanceTable.timezone,
       ],
       set: {
         score: args.score,

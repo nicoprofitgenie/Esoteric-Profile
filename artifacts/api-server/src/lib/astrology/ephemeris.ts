@@ -7,6 +7,7 @@ import {
 import { DateTime } from "luxon";
 
 import { BODIES, type Body } from "./constants";
+import { chironGeocentricEclipticLongitude } from "./chiron";
 
 const ASTRO_BODY_MAP: Partial<Record<Body, AstroBody>> = {
   Sun: AstroBody.Sun,
@@ -59,6 +60,21 @@ export function bodyLongitudes(date: Date): BodyState[] {
       // Mean Node is always retrograde
       const retro = motionIsRetrograde(before, after);
       result.push({ body, longitude: lon, retrograde: retro });
+      continue;
+    }
+    if (body === "Chiron") {
+      const lon = chironGeocentricEclipticLongitude(date);
+      const before = chironGeocentricEclipticLongitude(
+        new Date(date.getTime() - 86400000),
+      );
+      const after = chironGeocentricEclipticLongitude(
+        new Date(date.getTime() + 86400000),
+      );
+      result.push({
+        body,
+        longitude: lon,
+        retrograde: motionIsRetrograde(before, after),
+      });
       continue;
     }
     const astro = ASTRO_BODY_MAP[body];

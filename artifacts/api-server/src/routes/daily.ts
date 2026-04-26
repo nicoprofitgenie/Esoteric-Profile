@@ -34,6 +34,7 @@ router.get("/me/daily", requireAuth, async (req, res) => {
       clerkUserId: profile.clerkUserId,
       chartHash: profile.chartHash,
       date,
+      timezone: tz,
     })) as DailyResonance | null;
     if (cached) {
       res.setHeader("X-Cache", "HIT");
@@ -56,6 +57,7 @@ router.get("/me/daily", requireAuth, async (req, res) => {
     clerkUserId: profile.clerkUserId,
     chartHash: profile.chartHash,
     date,
+    timezone: tz,
     score: resonance.score,
     payload: resonance,
   });
