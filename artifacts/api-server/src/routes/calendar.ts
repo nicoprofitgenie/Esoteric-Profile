@@ -37,6 +37,13 @@ router.get("/me/calendar/window", requireAuth, async (req, res) => {
     res.status(400).json({ error: "Invalid date (expected YYYY-MM-DD)" });
     return;
   }
+  const dateProbe = DateTime.fromISO(date, { zone: profile.birthTimezone });
+  if (!dateProbe.isValid) {
+    res.status(400).json({
+      error: `Invalid date for profile timezone: ${dateProbe.invalidExplanation ?? "unknown"}`,
+    });
+    return;
+  }
   if (!VALID_KINDS.includes(kind)) {
     res
       .status(400)
@@ -66,8 +73,18 @@ router.get("/me/calendar", requireAuth, async (req, res) => {
     res.status(400).json({ error: "Invalid start/end date" });
     return;
   }
-  const startDt = DateTime.fromISO(start);
-  const endDt = DateTime.fromISO(end);
+  // Validate against the profile's tz so e.g. 2026-02-31 is rejected with 400
+  // instead of throwing inside calendarService.
+  const startDt = DateTime.fromISO(start, { zone: profile.birthTimezone });
+  const endDt = DateTime.fromISO(end, { zone: profile.birthTimezone });
+  if (!startDt.isValid || !endDt.isValid) {
+    res.status(400).json({
+      error: `Invalid start/end date: ${
+        startDt.invalidExplanation ?? endDt.invalidExplanation ?? "unknown"
+      }`,
+    });
+    return;
+  }
   if (endDt < startDt) {
     res.status(400).json({ error: "end must be >= start" });
     return;

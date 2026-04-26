@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { DateTime } from "luxon";
 
 import { requireAuth, type AuthedRequest } from "../middlewares/requireAuth";
 import { getProfileByUserId } from "../lib/profileService";
@@ -27,6 +28,15 @@ router.get("/me/daily", requireAuth, async (req, res) => {
     typeof req.query.tz === "string" && req.query.tz.length > 0
       ? req.query.tz
       : profile.birthTimezone;
+  // Reject invalid IANA zones (e.g. "Foo/Bar") and impossible calendar dates
+  // (e.g. 2026-02-31) before they reach Luxon/ephemeris and produce a 500.
+  const probe = DateTime.fromISO(date, { zone: tz });
+  if (!probe.isValid) {
+    res.status(400).json({
+      error: `Invalid date or timezone: ${probe.invalidExplanation ?? "unknown"}`,
+    });
+    return;
+  }
   const noCache = req.query.refresh === "1";
 
   if (!noCache) {
