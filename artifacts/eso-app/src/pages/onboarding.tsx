@@ -42,8 +42,12 @@ const onboardingSchema = z
     birthHasTime: z.boolean(),
     birthTime: z.string().optional().nullable(),
     birthLocationName: z.string().min(1, "Please select a birth location."),
-    birthLat: z.number().refine((n) => n !== 0, "Please select a birth location."),
-    birthLon: z.number().refine((n) => n !== 0, "Please select a birth location."),
+    // Don't reject 0 — the equator (lat=0) and prime meridian (lon=0) are
+    // legitimate. "Did the user actually pick from autocomplete" is enforced
+    // by birthLocationName + birthTimezone being non-empty (both are only set
+    // by the autocomplete handler).
+    birthLat: z.number().min(-90).max(90),
+    birthLon: z.number().min(-180).max(180),
     birthTimezone: z.string().min(1, "Please select a birth location."),
   })
   .superRefine((val, ctx) => {
