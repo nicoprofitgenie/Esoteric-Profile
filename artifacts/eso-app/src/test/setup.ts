@@ -3,8 +3,9 @@ import { afterEach, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 
 // jsdom doesn't ship ResizeObserver, but several Radix primitives (Switch,
-// Select, etc.) call `new ResizeObserver(...)` on mount. Without this stub
-// any test that renders one of those components throws an unhandled error.
+// Select, etc.) call `new ResizeObserver(...)` on mount during layout
+// effects. Without this stub any test that renders one of those components
+// throws an unhandled error.
 if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = class {
     observe() {}
