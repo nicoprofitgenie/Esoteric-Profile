@@ -1,1 +1,6 @@
-.audit/
+.audit/*
+!.audit/REVIEW.md
+!.audit/summary.json
+!.audit/alex-nyc.json
+!.audit/iris-london-untimed.json
+!.audit/kenji-tokyo.json
