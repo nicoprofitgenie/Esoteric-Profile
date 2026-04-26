@@ -7,6 +7,7 @@ import {
   boolean,
   timestamp,
   uniqueIndex,
+  index,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -73,3 +74,65 @@ export const insertFoundationReadingSchema = createInsertSchema(
 });
 export type InsertFoundationReading = z.infer<typeof insertFoundationReadingSchema>;
 export type FoundationReading = typeof foundationReadingsTable.$inferSelect;
+
+/**
+ * Append-only audit trail. Each row records ONE Foundation generation attempt
+ * (i.e. one call to `runFullGeneration` — which itself may have made 1 or 2
+ * model calls because of the gate retry; that is summarised by `attemptCount`
+ * + `retried`).
+ *
+ * The latest-snapshot fields on `foundation_readings` get overwritten on every
+ * regeneration, which makes it impossible for operators to spot patterns like
+ * "this profile fails 3 of 5 attempts" or to compare today's regression
+ * against yesterday's known-good baseline. This table preserves the full
+ * trail per (clerkUserId, chartHash).
+ *
+ * No FK to `foundation_readings` because the linkage is conceptual
+ * (clerkUserId + chartHash); a regeneration can replace the row but the
+ * history of the prior generations should still be queryable.
+ */
+export const foundationAuditHistoryTable = pgTable(
+  "foundation_audit_history",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    clerkUserId: text("clerk_user_id").notNull(),
+    chartHash: text("chart_hash").notNull(),
+    /** Terminal status of this attempt: "ready" or "error". */
+    status: text("status").notNull(),
+    /**
+     * Full `FoundationAuditReport`. Null when the generation threw before the
+     * audit could run (e.g. Anthropic outage, JSON parse failure not handled
+     * by the lenient parser).
+     */
+    auditReport: jsonb("audit_report"),
+    /** True when the gate forced a retry (so attemptCount === 2). */
+    retried: boolean("retried").notNull().default(false),
+    /** Number of model calls this generation consumed (0 for non-gate throws,
+     *  1 for clean first pass, 2 for retried). */
+    attemptCount: integer("attempt_count").notNull().default(0),
+    /** Total word count for this attempt — uses the audit's totalWordCount
+     *  when available so it is always honest, even for rejected readings. */
+    wordCount: integer("word_count").notNull().default(0),
+    model: text("model"),
+    /** Top-level error string when status="error" (mirrors
+     *  `foundation_readings.error`). */
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    /** Profile-scoped lookup ordered by time — covers the per-profile history
+     *  query that the admin endpoint performs. */
+    profileIdx: index("foundation_audit_history_profile_idx").on(
+      table.clerkUserId,
+      table.chartHash,
+      table.createdAt,
+    ),
+  }),
+);
+
+export type FoundationAuditHistoryRow =
+  typeof foundationAuditHistoryTable.$inferSelect;
+export type InsertFoundationAuditHistoryRow =
+  typeof foundationAuditHistoryTable.$inferInsert;

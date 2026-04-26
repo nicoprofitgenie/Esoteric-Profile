@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import {
   db,
   foundationReadingsTable,
+  foundationAuditHistoryTable,
   type FoundationReading,
   type Profile,
 } from "@workspace/db";
@@ -122,6 +123,46 @@ function auditFieldsForFailure(err: unknown): {
   return { auditReport: null, retried: false, attemptCount: 0, wordCount: 0 };
 }
 
+/**
+ * Append one row to `foundation_audit_history` describing this generation
+ * attempt. Best-effort: a write failure here must not roll back the
+ * latest-snapshot write on `foundation_readings` (which is what the user-
+ * facing GET reads), so any error is logged and swallowed. The history table
+ * is an operator-only triage surface — its absence degrades the triage UI but
+ * does not break the product.
+ */
+async function recordAuditHistory(
+  profile: Profile,
+  row: {
+    status: "ready" | "error";
+    auditReport: unknown;
+    retried: boolean;
+    attemptCount: number;
+    wordCount: number;
+    model: string | null;
+    error: string | null;
+  },
+): Promise<void> {
+  try {
+    await db.insert(foundationAuditHistoryTable).values({
+      clerkUserId: profile.clerkUserId,
+      chartHash: profile.chartHash,
+      status: row.status,
+      auditReport: row.auditReport,
+      retried: row.retried,
+      attemptCount: row.attemptCount,
+      wordCount: row.wordCount,
+      model: row.model,
+      error: row.error,
+    });
+  } catch (historyErr) {
+    logger.error(
+      { err: historyErr, clerkUserId: profile.clerkUserId },
+      "Failed to append foundation audit history row",
+    );
+  }
+}
+
 async function runFullGeneration(profile: Profile): Promise<void> {
   try {
     const insights = computeInsightsForProfile(profile);
@@ -170,6 +211,15 @@ async function runFullGeneration(profile: Profile): Promise<void> {
           attemptCount: audit.attemptCount,
         },
       });
+    await recordAuditHistory(profile, {
+      status: "ready",
+      auditReport: audit.auditReport,
+      retried: audit.retried,
+      attemptCount: audit.attemptCount,
+      wordCount: result.wordCount,
+      model: result.model,
+      error: null,
+    });
   } catch (err) {
     logger.error({ err }, "Foundation generation failed");
     const audit = auditFieldsForFailure(err);
@@ -208,6 +258,15 @@ async function runFullGeneration(profile: Profile): Promise<void> {
           attemptCount: audit.attemptCount,
         },
       });
+    await recordAuditHistory(profile, {
+      status: "error",
+      auditReport: audit.auditReport,
+      retried: audit.retried,
+      attemptCount: audit.attemptCount,
+      wordCount: audit.wordCount,
+      model: null,
+      error: (err as Error).message,
+    });
   }
 }
 

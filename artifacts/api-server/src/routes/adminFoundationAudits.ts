@@ -1,7 +1,11 @@
 import { Router, type IRouter } from "express";
 import { desc, eq, and, sql, type SQL } from "drizzle-orm";
 
-import { db, foundationReadingsTable } from "@workspace/db";
+import {
+  db,
+  foundationReadingsTable,
+  foundationAuditHistoryTable,
+} from "@workspace/db";
 
 import { requireAuth } from "../middlewares/requireAuth";
 import { requireOperator } from "../middlewares/requireOperator";
@@ -202,6 +206,136 @@ router.get(
   },
 );
 
+interface AuditHistoryItem {
+  id: string;
+  status: string;
+  wordCount: number;
+  model: string | null;
+  retried: boolean;
+  attemptCount: number;
+  passed: boolean | null;
+  forbiddenHitsCount: number;
+  uncitedSectionsCount: number;
+  advisoriesCount: number;
+  reasonsCount: number;
+  error: string | null;
+  createdAt: string;
+  /** Full audit report — same shape as the detail endpoint. Included on every
+   *  history row because the whole point of this surface is to compare
+   *  attempts against each other (e.g. "this forbidden phrase started showing
+   *  up after the model swap"); fetching one-detail-at-a-time would make that
+   *  impossible. Null for non-gate failures. */
+  auditReport: unknown;
+}
+
+/**
+ * Per-profile audit history, newest first. Required filters:
+ *   - `clerkUserId` — the user owning the chart
+ *   - `chartHash`   — the specific chart (a single user can have several)
+ *
+ * Optional `limit` / `offset` for pagination. We deliberately require BOTH
+ * filters so the operator can't accidentally page through the entire history
+ * table; the index is `(clerkUserId, chartHash, createdAt)`, so this is also
+ * the only shape the index covers efficiently.
+ */
+router.get(
+  "/admin/foundation-audits/history",
+  requireAuth,
+  requireOperator,
+  async (req, res) => {
+    const clerkUserId = req.query.clerkUserId;
+    const chartHash = req.query.chartHash;
+    if (typeof clerkUserId !== "string" || clerkUserId.length === 0) {
+      res.status(400).json({ error: "Missing clerkUserId" });
+      return;
+    }
+    if (typeof chartHash !== "string" || chartHash.length === 0) {
+      res.status(400).json({ error: "Missing chartHash" });
+      return;
+    }
+    const limit = parseLimit(req.query.limit);
+    const offset = parseOffset(req.query.offset);
+
+    const rows = await db
+      .select({
+        id: foundationAuditHistoryTable.id,
+        status: foundationAuditHistoryTable.status,
+        wordCount: foundationAuditHistoryTable.wordCount,
+        model: foundationAuditHistoryTable.model,
+        retried: foundationAuditHistoryTable.retried,
+        attemptCount: foundationAuditHistoryTable.attemptCount,
+        auditReport: foundationAuditHistoryTable.auditReport,
+        error: foundationAuditHistoryTable.error,
+        createdAt: foundationAuditHistoryTable.createdAt,
+      })
+      .from(foundationAuditHistoryTable)
+      .where(
+        and(
+          eq(foundationAuditHistoryTable.clerkUserId, clerkUserId),
+          eq(foundationAuditHistoryTable.chartHash, chartHash),
+        ),
+      )
+      .orderBy(desc(foundationAuditHistoryTable.createdAt))
+      .limit(limit)
+      .offset(offset);
+
+    const items: AuditHistoryItem[] = rows.map((row) => {
+      const summary = summariseAudit(row.auditReport);
+      // Same defensive read as the list endpoint: prefer the audit's
+      // own totalWordCount when present so word counts stay honest.
+      const auditTotal = (row.auditReport as { totalWordCount?: unknown } | null)
+        ?.totalWordCount;
+      const wordCount =
+        typeof auditTotal === "number" ? auditTotal : row.wordCount;
+      return {
+        id: row.id,
+        status: row.status,
+        wordCount,
+        model: row.model,
+        retried: row.retried,
+        attemptCount: row.attemptCount,
+        passed: summary.passed,
+        forbiddenHitsCount: summary.forbiddenHitsCount,
+        uncitedSectionsCount: summary.uncitedSectionsCount,
+        advisoriesCount: summary.advisoriesCount,
+        reasonsCount: summary.reasonsCount,
+        error: row.error,
+        createdAt: row.createdAt.toISOString(),
+        auditReport: row.auditReport,
+      };
+    });
+
+    // Aggregate stats across the FILTERED slice (not the whole history) so
+    // the operator can see, e.g. "8 of last 50 failed". Computed in app code
+    // because the slice is small (capped at 200) and a separate aggregation
+    // query would just double the round-trip.
+    const failedCount = items.filter(
+      (it) => it.status === "error" || it.passed === false,
+    ).length;
+    const retriedCount = items.filter((it) => it.retried).length;
+
+    res.json({
+      clerkUserId,
+      chartHash,
+      items,
+      paging: {
+        limit,
+        offset,
+        returned: items.length,
+      },
+      summary: {
+        total: items.length,
+        failed: failedCount,
+        retried: retriedCount,
+      },
+    });
+  },
+);
+
+// NOTE: This `:id` route MUST stay registered AFTER the static `/history`
+// route above. Express matches routes in order, so an earlier `:id` would
+// happily swallow the literal path "/history" with `id="history"` and
+// return 404 from the detail handler — silently breaking the new endpoint.
 router.get(
   "/admin/foundation-audits/:id",
   requireAuth,
