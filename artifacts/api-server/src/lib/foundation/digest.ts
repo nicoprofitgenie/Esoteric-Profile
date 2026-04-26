@@ -1,4 +1,4 @@
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import { db, foundationReadingsTable } from "@workspace/db";
 
@@ -103,6 +103,21 @@ function readAudit(raw: unknown): {
   };
 }
 
+export interface BuildDigestOptions {
+  /**
+   * When true (the default), exclude rows whose `digest_notified_at` is
+   * already greater than or equal to `updated_at` — i.e. rows that were
+   * already reported in a prior successfully-sent digest and have not been
+   * regenerated since. This is what makes the digest strictly incremental
+   * across consecutive cron runs even when the cron fires more frequently
+   * than the lookback window.
+   *
+   * Set to false for ad-hoc operator triage runs where the operator wants
+   * to see the full window regardless of prior notification.
+   */
+  applyWatermark?: boolean;
+}
+
 /**
  * Assemble the failure digest for the rolling window
  * `[now - lookbackHours, now)`.
@@ -112,12 +127,35 @@ function readAudit(raw: unknown): {
  * one-and-only retry failed the audit, OR when an attempt threw outside the
  * gate (Anthropic outage, parse exception). Both are operator-visible
  * regressions worth surfacing, so we don't filter further.
+ *
+ * When `applyWatermark` is true (default), rows that already appeared in a
+ * prior successfully-sent digest are excluded so each failed row is reported
+ * at most once per generation attempt. See `BuildDigestOptions`.
  */
 export async function buildFoundationFailureDigest(
   now: Date,
   lookbackHours: number,
+  opts: BuildDigestOptions = {},
 ): Promise<FoundationFailureDigest> {
+  const applyWatermark = opts.applyWatermark ?? true;
   const since = new Date(now.getTime() - lookbackHours * 60 * 60 * 1000);
+  const conditions = [
+    eq(foundationReadingsTable.status, "error"),
+    gte(foundationReadingsTable.updatedAt, since),
+  ];
+  if (applyWatermark) {
+    // Un-notified for the current revision: either we've never sent for this
+    // row, or the row has been regenerated since we last sent (which bumps
+    // `updated_at` past the watermark via the `$onUpdate` hook).
+    const watermarkClause = or(
+      isNull(foundationReadingsTable.digestNotifiedAt),
+      lt(
+        foundationReadingsTable.digestNotifiedAt,
+        foundationReadingsTable.updatedAt,
+      ),
+    );
+    if (watermarkClause) conditions.push(watermarkClause);
+  }
   const rows = await db
     .select({
       id: foundationReadingsTable.id,
@@ -133,12 +171,7 @@ export async function buildFoundationFailureDigest(
       updatedAt: foundationReadingsTable.updatedAt,
     })
     .from(foundationReadingsTable)
-    .where(
-      and(
-        eq(foundationReadingsTable.status, "error"),
-        gte(foundationReadingsTable.updatedAt, since),
-      ),
-    )
+    .where(and(...conditions))
     .orderBy(desc(foundationReadingsTable.updatedAt));
 
   const items: DigestItem[] = rows.map((row) => {
@@ -192,4 +225,34 @@ export async function buildFoundationFailureDigest(
       advisories,
     },
   };
+}
+
+/**
+ * Advance the per-row digest watermark for the given foundation_readings IDs
+ * after a successful digest send. Subsequent watermarked digest runs will
+ * skip these rows until they are regenerated (which bumps `updated_at` past
+ * `digest_notified_at`).
+ *
+ * Crucially, this update preserves `updated_at` by setting it explicitly to
+ * its current value — bypassing the column's `$onUpdate` hook. If we let
+ * `updated_at` advance, the watermark would always equal `updated_at` and
+ * the regeneration check (`updated_at > digest_notified_at`) would never
+ * re-fire on real failures. Pinning `updated_at` keeps the row legible to
+ * `buildFoundationFailureDigest` as "notified at T, last regenerated at T'
+ * where T' is unchanged".
+ *
+ * No-op for an empty `ids` array so callers don't have to guard.
+ */
+export async function markFoundationDigestNotified(
+  ids: readonly string[],
+  now: Date,
+): Promise<void> {
+  if (ids.length === 0) return;
+  await db
+    .update(foundationReadingsTable)
+    .set({
+      digestNotifiedAt: now,
+      updatedAt: sql`${foundationReadingsTable.updatedAt}`,
+    })
+    .where(inArray(foundationReadingsTable.id, ids as string[]));
 }

@@ -49,6 +49,19 @@ export const foundationReadingsTable = pgTable(
      * Useful for spotting cost spikes and for the operator triage list.
      */
     attemptCount: integer("attempt_count").notNull().default(0),
+    /**
+     * High-water mark used by the operator failure digest. Set to "now" the
+     * moment a failed row is included in a successfully sent digest email so
+     * subsequent digest runs can skip it as long as the row hasn't been
+     * regenerated. The digest treats a row as un-notified when this is null
+     * OR strictly less than `updated_at` — so a re-failure (which bumps
+     * `updated_at` via `$onUpdate`) automatically re-qualifies the row.
+     *
+     * Updates to this column intentionally bypass the `updated_at`
+     * `$onUpdate` hook (see `markFoundationDigestNotified`) so that
+     * watermarking the row does not itself look like a regeneration.
+     */
+    digestNotifiedAt: timestamp("digest_notified_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -414,6 +414,13 @@ router.get(
  * (1–720) so an operator can pull a wider or narrower window for a one-off
  * triage pass.
  *
+ * `applyWatermark` (default true to match the cron) controls whether this
+ * run consults and advances the per-row "already notified" watermark. Set
+ * `?applyWatermark=false` for an ad-hoc triage send that pulls every
+ * failure in the window regardless of prior digest deliveries — useful for
+ * a fresh on-call to see the current backlog without disturbing the
+ * scheduled digest's incremental state.
+ *
  * Returns the structured run result (attempted/sent/failures/messageId/
  * subject/skipReason) so curl + jq is enough to confirm the send.
  */
@@ -434,9 +441,22 @@ router.post(
       }
       lookbackHours = n;
     }
-    const result = await runFoundationDigestOnce(
-      lookbackHours === undefined ? {} : { lookbackHours },
-    );
+    const wmRaw = req.query.applyWatermark;
+    let applyWatermark: boolean | undefined;
+    if (wmRaw !== undefined) {
+      const parsed = parseBool(wmRaw);
+      if (parsed === null) {
+        res.status(400).json({
+          error: "applyWatermark must be 'true' or 'false'",
+        });
+        return;
+      }
+      applyWatermark = parsed;
+    }
+    const opts: Parameters<typeof runFoundationDigestOnce>[0] = {};
+    if (lookbackHours !== undefined) opts.lookbackHours = lookbackHours;
+    if (applyWatermark !== undefined) opts.applyWatermark = applyWatermark;
+    const result = await runFoundationDigestOnce(opts);
     res.json(result);
   },
 );

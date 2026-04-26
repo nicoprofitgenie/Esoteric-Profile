@@ -2,7 +2,10 @@ import cron from "node-cron";
 
 import { logger } from "../logger";
 import { sendOperatorEmail, getResendCredentials } from "../resendClient";
-import { buildFoundationFailureDigest } from "./digest";
+import {
+  buildFoundationFailureDigest,
+  markFoundationDigestNotified,
+} from "./digest";
 import {
   renderDigestSubject,
   renderDigestText,
@@ -71,6 +74,15 @@ export interface RunDigestOptions {
   lookbackHours?: number;
   /** "Now" — defaults to `new Date()`; injected for tests. */
   now?: Date;
+  /**
+   * Whether to apply (and advance) the per-row "already notified" watermark.
+   * Defaults to true — the cron path always wants strictly-incremental
+   * digests so consecutive runs don't duplicate failures. The manual admin
+   * trigger forwards the operator's `?applyWatermark=` choice here so an
+   * ad-hoc triage send can pull the full window without consuming the
+   * watermark.
+   */
+  applyWatermark?: boolean;
 }
 
 /**
@@ -86,6 +98,7 @@ export async function runFoundationDigestOnce(
   const lookbackHours =
     opts.lookbackHours ?? parseLookbackHours(process.env.OPERATOR_DIGEST_LOOKBACK_HOURS);
   const now = opts.now ?? new Date();
+  const applyWatermark = opts.applyWatermark ?? true;
 
   if (recipients.length === 0) {
     return {
@@ -98,7 +111,9 @@ export async function runFoundationDigestOnce(
     };
   }
 
-  const digest = await buildFoundationFailureDigest(now, lookbackHours);
+  const digest = await buildFoundationFailureDigest(now, lookbackHours, {
+    applyWatermark,
+  });
   const subject = renderDigestSubject(digest);
 
   // No failures → don't send. Operators who want positive heartbeats can wire
@@ -141,6 +156,17 @@ export async function runFoundationDigestOnce(
       text: renderDigestText(digest),
       html: renderDigestHtml(digest),
     });
+    // Only advance the watermark when (a) the operator opted into it for this
+    // run AND (b) Resend actually accepted the message. A `null` messageId
+    // means the resend client soft-failed (e.g. invalid recipient) and the
+    // operators didn't see this digest, so we must not mark the rows as
+    // notified — otherwise the next cron tick would silently drop them.
+    if (applyWatermark && messageId !== null) {
+      await markFoundationDigestNotified(
+        digest.items.map((it) => it.id),
+        now,
+      );
+    }
     logger.info(
       {
         messageId,
@@ -148,6 +174,7 @@ export async function runFoundationDigestOnce(
         failures: digest.totals.failures,
         gateFailures: digest.totals.gateFailures,
         nonGateFailures: digest.totals.nonGateFailures,
+        watermarkAdvanced: applyWatermark && messageId !== null,
       },
       "Foundation digest email sent",
     );
