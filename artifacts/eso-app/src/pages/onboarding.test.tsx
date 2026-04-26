@@ -262,6 +262,105 @@ describe("Onboarding wizard end-to-end", () => {
     expect(sawTypedQuery).toBe(true);
   });
 
+  it("returns to the reveal step when the profile save fails", async () => {
+    // Use a deferred promise so we can hold the wizard on the generating
+    // screen, assert the spinner is visible, then reject to drive the
+    // catch branch in onSubmit. Without this the rejection settles before
+    // the test can observe the brief GENERATING_STEP render.
+    let rejectUpsert!: (err: Error) => void;
+    const upsertPromise = new Promise<void>((_resolve, reject) => {
+      rejectUpsert = reject;
+    });
+    const rejectingUpsert = vi.fn(() => upsertPromise);
+    state.upsertProfile = {
+      mutate: vi.fn(),
+      mutateAsync: rejectingUpsert,
+      isPending: false,
+    };
+
+    // Silence the expected console.error from the catch branch so the test
+    // output stays clean, and assert the failure is logged.
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    const user = userEvent.setup();
+    renderOnboarding();
+
+    // Welcome
+    await user.click(screen.getByRole("button", { name: /begin/i }));
+
+    // Date
+    const dateInput = (await screen.findByLabelText(
+      /date \(YYYY-MM-DD\)/i,
+    )) as HTMLInputElement;
+    fireEvent.change(dateInput, { target: { value: "1990-06-15" } });
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    // Time
+    const timeInput = (await screen.findByLabelText(
+      /time \(local to birth place\)/i,
+    )) as HTMLInputElement;
+    fireEvent.change(timeInput, { target: { value: "14:30" } });
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    // Location
+    await user.type(
+      await screen.findByPlaceholderText(/search city, state, country/i),
+      "New",
+    );
+    const cityButton = await screen.findByRole(
+      "button",
+      { name: /New York/i },
+      { timeout: 2000 },
+    );
+    await user.click(cityButton);
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    // Daily name
+    await user.type(
+      await screen.findByPlaceholderText(/eleanor/i),
+      "Eleanor",
+    );
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    // Reveal step → submit
+    const revealButton = await screen.findByRole("button", {
+      name: /reveal my big three/i,
+    });
+    await user.click(revealButton);
+
+    // The wizard should land on the generating screen while the deferred
+    // mutateAsync is still pending.
+    expect(
+      await screen.findByText(/composing your foundation/i),
+    ).toBeInTheDocument();
+
+    // Now reject the in-flight save and let the catch branch run.
+    rejectUpsert(new Error("save failed"));
+
+    // Once the rejection settles, we should be back on the reveal step
+    // with the submit button available again so the user can retry.
+    expect(
+      await screen.findByText(/before we reveal your big three/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /reveal my big three/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/composing your foundation/i),
+    ).not.toBeInTheDocument();
+
+    // The failing save should have been attempted exactly once, and the
+    // foundation regeneration must NOT have been called — otherwise we'd
+    // be wasting a second mutation on a profile that never persisted.
+    expect(rejectingUpsert).toHaveBeenCalledTimes(1);
+    expect(mocks.regenerateMutateAsync).not.toHaveBeenCalled();
+
+    expect(consoleErrorSpy).toHaveBeenCalled();
+    consoleErrorSpy.mockRestore();
+  });
+
   it("lets the user skip birth time via the toggle and submits without one", async () => {
     const user = userEvent.setup();
     renderOnboarding();
