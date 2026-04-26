@@ -25,7 +25,8 @@
     "luxon": "^3.5.0",
     "pino": "^9",
     "pino-http": "^10",
-    "tz-lookup": "^6.1.25"
+    "tz-lookup": "^6.1.25",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",

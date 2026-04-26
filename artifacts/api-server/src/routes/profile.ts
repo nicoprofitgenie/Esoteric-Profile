@@ -1,4 +1,6 @@
 import { Router, type IRouter } from "express";
+import { z } from "zod";
+import { DateTime } from "luxon";
 import { UpsertMyProfileBody } from "@workspace/api-zod";
 
 import { requireAuth, type AuthedRequest } from "../middlewares/requireAuth";
@@ -7,8 +9,50 @@ import {
   profileToPayload,
   upsertProfile,
 } from "../lib/profileService";
+import {
+  IanaTimezoneString,
+  IsoDateString,
+  IsoTimeString,
+  formatZodError,
+} from "../lib/validation";
 
 const router: IRouter = Router();
+
+// Tighten the generated body so bad date/time/timezone strings 400 at the
+// route boundary instead of throwing inside the ephemeris layer.
+const ProfileUpsertSchema = UpsertMyProfileBody.extend({
+  birthDate: IsoDateString,
+  birthTime: IsoTimeString.nullish(),
+  birthTimezone: IanaTimezoneString,
+})
+  .superRefine((data, ctx) => {
+    // birthHasTime=true must come with a real HH:MM — otherwise the ephemeris
+    // layer would silently fall back to noon and compute a wrong Ascendant.
+    if (data.birthHasTime) {
+      const t = (data.birthTime ?? "").trim();
+      if (t.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["birthTime"],
+          message:
+            "birthTime is required and must be HH:MM when birthHasTime is true",
+        });
+        return;
+      }
+    }
+    // Cross-field: ensure date+time+zone resolves (e.g. catches DST gaps).
+    const time = data.birthHasTime ? (data.birthTime ?? "12:00") : "12:00";
+    const dt = DateTime.fromISO(`${data.birthDate}T${time}`, {
+      zone: data.birthTimezone,
+    });
+    if (!dt.isValid) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["birthDate"],
+        message: `Birth date/time is not valid in ${data.birthTimezone}: ${dt.invalidExplanation ?? "unknown"}`,
+      });
+    }
+  });
 
 router.get("/me/profile", requireAuth, async (req, res) => {
   const userId = (req as AuthedRequest).userId;
@@ -18,25 +62,10 @@ router.get("/me/profile", requireAuth, async (req, res) => {
 
 router.put("/me/profile", requireAuth, async (req, res) => {
   const userId = (req as AuthedRequest).userId;
-  const parsed = UpsertMyProfileBody.safeParse(req.body);
+  const parsed = ProfileUpsertSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
+    res.status(400).json({ error: formatZodError(parsed.error) });
     return;
-  }
-  // If the user claims to know their birth time, we MUST receive a valid
-  // HH:MM. Otherwise birthToUtc() silently falls back to noon and we'd
-  // compute a wrong Ascendant/houses while the profile still claims
-  // birthHasTime=true. PRD says no time → user must opt into the noon-default
-  // explicitly via birthHasTime=false.
-  if (parsed.data.birthHasTime) {
-    const t = (parsed.data.birthTime ?? "").trim();
-    if (!/^\d{2}:\d{2}(:\d{2})?$/.test(t)) {
-      res.status(400).json({
-        error:
-          "birthTime is required and must be HH:MM when birthHasTime is true.",
-      });
-      return;
-    }
   }
   const updated = await upsertProfile(userId, {
     dailyName: parsed.data.dailyName,

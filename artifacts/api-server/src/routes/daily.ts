@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { z } from "zod";
 import { DateTime } from "luxon";
 
 import { requireAuth, type AuthedRequest } from "../middlewares/requireAuth";
@@ -9,8 +10,19 @@ import {
   type DailyResonance,
 } from "../lib/dailyResonance";
 import { getCachedDaily, setCachedDaily } from "../lib/windowReading";
+import {
+  IanaTimezoneString,
+  IsoDateString,
+  formatZodError,
+} from "../lib/validation";
 
 const router: IRouter = Router();
+
+const DailyQuerySchema = z.object({
+  date: IsoDateString,
+  tz: IanaTimezoneString.optional(),
+  refresh: z.string().optional(),
+});
 
 router.get("/me/daily", requireAuth, async (req, res) => {
   const userId = (req as AuthedRequest).userId;
@@ -19,25 +31,29 @@ router.get("/me/daily", requireAuth, async (req, res) => {
     res.status(409).json({ error: "Profile not yet completed" });
     return;
   }
-  const date = String(req.query.date ?? "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    res.status(400).json({ error: "Invalid date (expected YYYY-MM-DD)" });
+  const parsed = DailyQuerySchema.safeParse({
+    date: typeof req.query.date === "string" ? req.query.date.trim() : "",
+    tz:
+      typeof req.query.tz === "string" && req.query.tz.length > 0
+        ? req.query.tz
+        : undefined,
+    refresh: typeof req.query.refresh === "string" ? req.query.refresh : undefined,
+  });
+  if (!parsed.success) {
+    res.status(400).json({ error: formatZodError(parsed.error) });
     return;
   }
-  const tz =
-    typeof req.query.tz === "string" && req.query.tz.length > 0
-      ? req.query.tz
-      : profile.birthTimezone;
-  // Reject invalid IANA zones (e.g. "Foo/Bar") and impossible calendar dates
-  // (e.g. 2026-02-31) before they reach Luxon/ephemeris and produce a 500.
+  const { date } = parsed.data;
+  const tz = parsed.data.tz ?? profile.birthTimezone;
+  // Cross-field: confirm date resolves in the chosen tz.
   const probe = DateTime.fromISO(date, { zone: tz });
   if (!probe.isValid) {
     res.status(400).json({
-      error: `Invalid date or timezone: ${probe.invalidExplanation ?? "unknown"}`,
+      error: `date: not valid in timezone ${tz}: ${probe.invalidExplanation ?? "unknown"}`,
     });
     return;
   }
-  const noCache = req.query.refresh === "1";
+  const noCache = parsed.data.refresh === "1";
 
   if (!noCache) {
     const cached = (await getCachedDaily({

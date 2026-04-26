@@ -208,6 +208,9 @@ importers:
       tz-lookup:
         specifier: ^6.1.25
         version: 6.1.25
+      zod:
+        specifier: 'catalog:'
+        version: 3.25.76
     devDependencies:
       '@types/cookie-parser':
         specifier: ^1.4.10
