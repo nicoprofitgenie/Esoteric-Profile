@@ -302,7 +302,12 @@ export function computeNumerology(
     personalYear: personalYearForLocalDate(birthDateIso, parts),
     fourEightWarning: warning,
     scholarReadings: {
-      birthNumber: chaldeanReadings(cd),
+      // Cheiro distinguishes the *birth number* (day of birth reduced to 1-9)
+      // from the *compound day* (raw 1-31). The scholar lines for "birth
+      // number" must be keyed off the reduced single, not the compound day,
+      // otherwise e.g. someone born on the 27th gets the 27 reading instead
+      // of the 9 reading that defines their core numerological character.
+      birthNumber: chaldeanReadings(bn),
       expression: chaldeanReadings(exp.compound),
       lifePath: chaldeanReadings(lp.compound),
     },
