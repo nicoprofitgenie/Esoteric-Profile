@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { startFoundationDigestScheduler } from "./lib/foundation/digestScheduler";
 
 const rawPort = process.env["PORT"];
 
@@ -22,4 +23,8 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+  // Boot the operator-email digest scheduler. Silent no-op when
+  // OPERATOR_DIGEST_EMAILS is unset, so this is safe in every environment
+  // and never makes a paid Resend call without explicit opt-in.
+  startFoundationDigestScheduler();
 });

@@ -10,6 +10,7 @@ import {
 import { requireAuth } from "../middlewares/requireAuth";
 import { requireOperator } from "../middlewares/requireOperator";
 import type { FoundationAuditReport } from "../lib/foundation/audit";
+import { runFoundationDigestOnce } from "../lib/foundation/digestScheduler";
 
 const router: IRouter = Router();
 
@@ -401,6 +402,42 @@ router.get(
       // needs to see WHY a generation tripped the gate.
       auditReport: row.auditReport,
     });
+  },
+);
+
+/**
+ * Manual digest trigger. Lets an operator send a one-shot digest of
+ * failed-after-retry generations on demand — useful for verifying Resend
+ * wiring after configuring `OPERATOR_DIGEST_EMAILS` and for re-sending after
+ * fixing a recipient typo. Honours the same env-var contract as the
+ * scheduled job, but accepts an optional `lookbackHours` query override
+ * (1–720) so an operator can pull a wider or narrower window for a one-off
+ * triage pass.
+ *
+ * Returns the structured run result (attempted/sent/failures/messageId/
+ * subject/skipReason) so curl + jq is enough to confirm the send.
+ */
+router.post(
+  "/admin/foundation-audits/digest",
+  requireAuth,
+  requireOperator,
+  async (req, res) => {
+    const raw = req.query.lookbackHours;
+    let lookbackHours: number | undefined;
+    if (raw !== undefined) {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n <= 0 || n > 24 * 30) {
+        res.status(400).json({
+          error: "lookbackHours must be a positive number ≤ 720",
+        });
+        return;
+      }
+      lookbackHours = n;
+    }
+    const result = await runFoundationDigestOnce(
+      lookbackHours === undefined ? {} : { lookbackHours },
+    );
+    res.json(result);
   },
 );
 
