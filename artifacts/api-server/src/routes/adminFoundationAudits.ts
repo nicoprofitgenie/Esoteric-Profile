@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { desc, eq, and, sql, type SQL } from "drizzle-orm";
+import { desc, eq, and, gte, lte, sql, type SQL } from "drizzle-orm";
 
 import {
   db,
@@ -48,6 +48,45 @@ function parseBool(raw: unknown): boolean | null {
   if (s === "true" || s === "1") return true;
   if (s === "false" || s === "0") return false;
   return null;
+}
+
+/**
+ * Strict-ish ISO-8601 shape check before handing off to `Date.parse`.
+ * The contract for `updatedAfter` / `updatedBefore` is "ISO-8601 only"
+ * (matches the encoder in `admin-audits-url.ts`), and `Date.parse`'s
+ * acceptance of non-ISO formats (RFC-2822, locale-specific strings) is
+ * implementation-defined across JS runtimes — pinning to ISO here
+ * keeps the SQL bounds deterministic regardless of where the API
+ * server runs.
+ *
+ * Pattern accepts:
+ *   - `YYYY-MM-DD` (date-only; treated as midnight UTC by `Date.parse`)
+ *   - `YYYY-MM-DDTHH:mm[:ss[.sss]]` followed by a REQUIRED `Z` or
+ *     `±HH:mm` offset, so a datetime is never silently interpreted in
+ *     the server's local zone (`Date.parse` defaults to local time for
+ *     bare datetimes, which would shift the SQL window depending on
+ *     wherever the API server happens to run).
+ */
+const ISO_8601_PATTERN =
+  /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2}))?$/;
+
+/**
+ * Parse a query-string ISO-8601 timestamp into a `Date`. Returns `null`
+ * for missing, empty, non-string, non-ISO, or unparseable values so a
+ * malformed shared link silently degrades to "no bound" instead of
+ * erroring out — matches the defensive behaviour of the other filters
+ * here.
+ *
+ * Exported for unit testing (no DB needed).
+ */
+export function parseIsoTimestamp(raw: unknown): Date | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  if (!ISO_8601_PATTERN.test(trimmed)) return null;
+  const ms = Date.parse(trimmed);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms);
 }
 
 interface AuditListItem {
@@ -127,6 +166,13 @@ router.get(
       req.query.clerkUserId.trim().length > 0
         ? req.query.clerkUserId.trim()
         : null;
+    // Inclusive time-window bounds on `updatedAt` so an operator can scope
+    // the list to a recent window (e.g. "audits in the last 24 hours")
+    // when investigating a regression. Both bounds are optional; an
+    // unparseable value silently degrades to "no bound" — see
+    // `parseIsoTimestamp` for the rationale.
+    const updatedAfter = parseIsoTimestamp(req.query.updatedAfter);
+    const updatedBefore = parseIsoTimestamp(req.query.updatedBefore);
 
     const conditions: SQL[] = [];
     if (statusFilter) {
@@ -139,6 +185,12 @@ router.get(
       conditions.push(
         eq(foundationReadingsTable.clerkUserId, clerkUserIdFilter),
       );
+    }
+    if (updatedAfter) {
+      conditions.push(gte(foundationReadingsTable.updatedAt, updatedAfter));
+    }
+    if (updatedBefore) {
+      conditions.push(lte(foundationReadingsTable.updatedAt, updatedBefore));
     }
     if (failedOnly) {
       // "Failed" for the operator means either:

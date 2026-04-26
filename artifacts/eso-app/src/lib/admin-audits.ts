@@ -102,6 +102,14 @@ export interface AuditListParams {
   /** Optional Clerk user ID to scope the list to a single user. Empty
    *  string means "no filter"; whitespace is trimmed server-side too. */
   clerkUserId: string | null;
+  /** Optional lower bound on `updatedAt` (ISO-8601). Null/empty means
+   *  "no lower bound". Maps to the API's `?updatedAfter=` query param,
+   *  which builds an inclusive `>=` SQL condition. */
+  updatedAfter: string | null;
+  /** Optional upper bound on `updatedAt` (ISO-8601). Null/empty means
+   *  "no upper bound". Maps to the API's `?updatedBefore=` query param,
+   *  which builds an inclusive `<=` SQL condition. */
+  updatedBefore: string | null;
   limit: number;
   offset: number;
 }
@@ -127,6 +135,12 @@ function buildListUrl(params: AuditListParams): string {
   if (params.retriedOnly) qs.set("retried", "true");
   if (params.clerkUserId && params.clerkUserId.trim().length > 0) {
     qs.set("clerkUserId", params.clerkUserId.trim());
+  }
+  if (params.updatedAfter && params.updatedAfter.length > 0) {
+    qs.set("updatedAfter", params.updatedAfter);
+  }
+  if (params.updatedBefore && params.updatedBefore.length > 0) {
+    qs.set("updatedBefore", params.updatedBefore);
   }
   return `/api/admin/foundation-audits?${qs.toString()}`;
 }
