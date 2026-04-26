@@ -1,0 +1,70 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`computeVedic reference snapshots > matches recorded snapshot — 1990-03-21 00:00 UTC (krishna paksha, Navami) 1`] = `
+{
+  "antahkarana": {
+    "ahamkara": 0.23,
+    "anchors": {
+      "ahamkara": "Sun at 0.1° Aries",
+      "buddhi": "Mercury at 2.0° Aries",
+      "chitta": "Saturn at 23.7° Capricorn",
+      "manas": "Moon at 15.9° Capricorn",
+    },
+    "buddhi": 0.26,
+    "chitta": 0.26,
+    "dominant": "buddhi",
+    "manas": 0.25,
+  },
+  "nakshatra": "Purva Ashadha",
+  "nakshatraPada": 3,
+  "paksha": "krishna",
+  "tithi": 24,
+  "tithiName": "Navami",
+}
+`;
+
+exports[`computeVedic reference snapshots > matches recorded snapshot — 1990-04-01 12:00 UTC (shukla paksha, Saptami) 1`] = `
+{
+  "antahkarana": {
+    "ahamkara": 0.22,
+    "anchors": {
+      "ahamkara": "Sun at 11.5° Aries",
+      "buddhi": "Mercury at 24.9° Aries",
+      "chitta": "Saturn at 24.4° Capricorn",
+      "manas": "Moon at 29.5° Gemini",
+    },
+    "buddhi": 0.25,
+    "chitta": 0.27,
+    "dominant": "chitta",
+    "manas": 0.25,
+  },
+  "nakshatra": "Mrigashira",
+  "nakshatraPada": 4,
+  "paksha": "shukla",
+  "tithi": 7,
+  "tithiName": "Saptami",
+}
+`;
+
+exports[`computeVedic reference snapshots > matches recorded snapshot — 1990-04-12 06:00 UTC (krishna paksha, Dvitiya) 1`] = `
+{
+  "antahkarana": {
+    "ahamkara": 0.23,
+    "anchors": {
+      "ahamkara": "Sun at 22.1° Aries",
+      "buddhi": "Mercury at 11.4° Taurus",
+      "chitta": "Saturn at 24.9° Capricorn",
+      "manas": "Moon at 15.3° Scorpio",
+    },
+    "buddhi": 0.24,
+    "chitta": 0.27,
+    "dominant": "chitta",
+    "manas": 0.26,
+  },
+  "nakshatra": "Vishakha",
+  "nakshatraPada": 1,
+  "paksha": "krishna",
+  "tithi": 17,
+  "tithiName": "Dvitiya",
+}
+`;
