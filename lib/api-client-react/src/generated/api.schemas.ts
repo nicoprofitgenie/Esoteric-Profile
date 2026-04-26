@@ -168,16 +168,21 @@ export interface InsightsPayload {
   jungian: JungianData;
 }
 
+/**
+ * Nine PRD-spec sections. Sections 8 (forwardCalendar) and 9 (practiceSet)
+regenerate quarterly while sections 1-7 stay cached by chartHash.
+
+ */
 export interface FoundationSections {
-  sunMoonAscendant: string;
-  elementalDistribution: string;
-  chaldeanCore: string;
-  humanDesignSignature: string;
-  vedicCurrent: string;
-  shadowSeeds: string;
-  integrationLines: string;
-  sacredWindowsPreview: string;
-  tonightTomorrow: string;
+  bigThree: string;
+  numerologicalCore: string;
+  humanDesignOS: string;
+  innerInstrument: string;
+  shadowProfile: string;
+  convergenceMap: string;
+  fourPillarsStrategy: string;
+  forwardCalendar: string;
+  practiceSet: string;
 }
 
 export interface FoundationPayload {
@@ -190,6 +195,11 @@ export interface FoundationPayload {
   model?: string | null;
   /** @nullable */
   generatedAt?: string | null;
+  /**
+   * Quarter label (YYYY-Q[1-4]) when sections 8-9 were last generated.
+   * @nullable
+   */
+  lastQuarterRef?: string | null;
   /** @nullable */
   error?: string | null;
 }
@@ -219,6 +229,16 @@ export interface Transit {
   exact: number;
 }
 
+export interface NextWindow {
+  name: string;
+  /** ISO YYYY-MM-DD */
+  date: string;
+  daysUntil: number;
+  /** low | medium | high */
+  intensity: string;
+  description: string;
+}
+
 export interface DailyFactors {
   personalDay: number;
   moonSign: string;
@@ -235,6 +255,12 @@ export interface DailyFactors {
   /** @nullable */
   compoundHarmonic: string | null;
   keyTransits: Transit[];
+  /** Two PRD-spec recommended actions for today. */
+  suggestedActions?: string[];
+  /** One PRD-spec activity to avoid today. */
+  contraindication?: string;
+  /** Soonest upcoming sacred / harmonic window with countdown. */
+  nextHighSignalWindow?: NextWindow | null;
 }
 
 export interface DailyResonance {
@@ -269,6 +295,17 @@ export interface CalendarPayload {
   days: CalendarDay[];
 }
 
+export interface WindowReading {
+  date: string;
+  kind: string;
+  name: string;
+  intensity: string;
+  wordCount: number;
+  body: string;
+  /** @nullable */
+  cachedAt?: string | null;
+}
+
 export interface LocationResult {
   name: string;
   lat: number;
@@ -296,6 +333,18 @@ export type GetMyDailyParams = {
    * Optional IANA timezone override (defaults to the user's birth timezone)
    */
   tz?: string;
+};
+
+export type GetMyCalendarWindowParams = {
+  date: string;
+  /**
+   * Window kind slug (e.g. "sacred", "compound", "birth-echo", "new-moon", "full-moon", "daily")
+   */
+  kind: string;
+  /**
+   * Specific window name to disambiguate when several open the same day
+   */
+  name?: string;
 };
 
 export type GetMyCalendarParams = {

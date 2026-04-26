@@ -1,20 +1,75 @@
 /**
- * Jungian shadow seeds — derived heuristically from chart squares/oppositions
- * to personal planets and from open HD centers / 12th-house tenants.
+ * Jungian shadow profile.
+ *
+ * The PRD requires five specific named shadows in the Foundation Reading:
+ *  1. Contra-Sun shadow — the sign opposite natal Sun (rejected mode of being)
+ *  2. Pluto / 12th-house shadow — buried power and unconscious motivation
+ *  3. Saturn complex — internalised authority / inadequacy
+ *  4. Moon-anima — the inner relational self / the partner one keeps drawing
+ *  5. Chiron wound — the place that keeps re-opening so it can be apprenticed
+ *
+ * Plus emergent shadow seeds from hard aspects to personal planets and from
+ * open HD centers, and integration lines (practical bridge actions).
  */
 
 import type { ComputedChart } from "./astrology/chart";
 import type { HumanDesignData } from "./humanDesign";
 
-export interface ShadowSeed {
-  source: string;
+const SIGN_RULER: Record<string, string> = {
+  Aries: "Mars",
+  Taurus: "Venus",
+  Gemini: "Mercury",
+  Cancer: "Moon",
+  Leo: "Sun",
+  Virgo: "Mercury",
+  Libra: "Venus",
+  Scorpio: "Pluto",
+  Sagittarius: "Jupiter",
+  Capricorn: "Saturn",
+  Aquarius: "Uranus",
+  Pisces: "Neptune",
+};
+
+const OPPOSITE_SIGN: Record<string, string> = {
+  Aries: "Libra",
+  Taurus: "Scorpio",
+  Gemini: "Sagittarius",
+  Cancer: "Capricorn",
+  Leo: "Aquarius",
+  Virgo: "Pisces",
+  Libra: "Aries",
+  Scorpio: "Taurus",
+  Sagittarius: "Gemini",
+  Capricorn: "Cancer",
+  Aquarius: "Leo",
+  Pisces: "Virgo",
+};
+
+const OPPOSITE_THEME: Record<string, string> = {
+  Aries: "the cooperative self that compromises rather than initiates",
+  Taurus: "the ascetic / transformer who refuses to hold what comforts",
+  Gemini: "the convicted believer who wants one truth instead of many",
+  Cancer: "the hardened authority that will not be soft in public",
+  Leo: "the detached visionary who refuses centre stage",
+  Virgo: "the surrendered mystic who refuses to fix or refine",
+  Libra: "the unilateral self that will act without consultation",
+  Scorpio: "the unattached pleasure-seeker who lets things stay on the surface",
+  Sagittarius: "the curious specialist who collects facts instead of meaning",
+  Capricorn: "the unguarded child who wants to be held instead of held responsible",
+  Aquarius: "the loyal traditionalist who stays inside the room",
+  Pisces: "the analytical observer who measures rather than merges",
+};
+
+export interface NamedShadow {
+  name:
+    | "Contra-Sun"
+    | "Pluto / 12th-house"
+    | "Saturn complex"
+    | "Moon-anima"
+    | "Chiron wound";
+  citation: string;
   theme: string;
   prompt: string;
-}
-
-export interface JungianData {
-  shadowSeeds: ShadowSeed[];
-  integrationLines: string[];
 }
 
 const SQUARE_THEMES: Record<string, string> = {
@@ -42,10 +97,143 @@ const OPEN_CENTER_THEMES: Record<string, string> = {
   Root: "Manufactured urgency",
 };
 
+export interface ShadowSeed {
+  source: string;
+  theme: string;
+  prompt: string;
+}
+
+export interface JungianData {
+  /** Five PRD-specified Jungian shadows, each with a citation and theme. */
+  namedShadows: NamedShadow[];
+  /** Emergent shadow material from hard aspects + open HD centers. */
+  shadowSeeds: ShadowSeed[];
+  integrationLines: string[];
+}
+
+function placement(
+  chart: ComputedChart,
+  body: string,
+): { sign: string; house: number | null; degree: number } | null {
+  const b = chart.bodies.find((p) => p.body === body);
+  if (!b) return null;
+  return {
+    sign: b.sign,
+    house: b.house ?? null,
+    degree: b.signDegree,
+  };
+}
+
+function citation(
+  body: string,
+  p: { sign: string; house: number | null; degree: number },
+): string {
+  const houseStr = p.house !== null ? ` in the ${ordinal(p.house)} house` : "";
+  return `${body} at ${p.degree.toFixed(1)}° ${p.sign}${houseStr}`;
+}
+
+function ordinal(n: number): string {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] ?? s[v] ?? s[0]}`;
+}
+
+function deriveContraSun(chart: ComputedChart): NamedShadow | null {
+  const sun = placement(chart, "Sun");
+  if (!sun) return null;
+  const opp = OPPOSITE_SIGN[sun.sign] ?? null;
+  const theme = OPPOSITE_THEME[sun.sign] ?? "the rejected mode of being";
+  if (!opp) return null;
+  return {
+    name: "Contra-Sun",
+    citation: citation("Sun", sun),
+    theme: `The ${opp} shadow: ${theme}.`,
+    prompt: `Where this week have you treated ${opp.toLowerCase()} qualities as beneath you?`,
+  };
+}
+
+function derivePlutoTwelfth(chart: ComputedChart): NamedShadow | null {
+  const pluto = placement(chart, "Pluto");
+  if (!pluto) return null;
+  const tenants12 = chart.bodies.filter((b) => b.house === 12);
+  if (tenants12.length === 0 && pluto.house !== 12) {
+    // Still surface Pluto-by-sign as a low-grade shadow seed
+    return {
+      name: "Pluto / 12th-house",
+      citation: citation("Pluto", pluto),
+      theme: `Pluto in ${pluto.sign}: a buried power-pattern that runs your generation; yours runs through ${pluto.sign}'s domain.`,
+      prompt: `Where do you arrange the room so this power never has to declare itself?`,
+    };
+  }
+  const tenantsCite = tenants12
+    .map((b) => `${b.body} at ${b.signDegree.toFixed(1)}° ${b.sign}`)
+    .join(", ");
+  const cite =
+    pluto.house === 12
+      ? citation("Pluto", pluto)
+      : `${citation("Pluto", pluto)}; 12th-house tenants: ${tenantsCite || "(empty)"}`;
+  return {
+    name: "Pluto / 12th-house",
+    citation: cite,
+    theme:
+      "Buried power and unconscious motivation. What runs the room from behind the curtain has to be named to stop ruling.",
+    prompt:
+      "Name one decision this week that was actually about preserving control, not about the stated reason.",
+  };
+}
+
+function deriveSaturnComplex(chart: ComputedChart): NamedShadow | null {
+  const saturn = placement(chart, "Saturn");
+  if (!saturn) return null;
+  const ruler = SIGN_RULER[saturn.sign] ?? "—";
+  const houseStr =
+    saturn.house !== null ? ` in the ${ordinal(saturn.house)} house` : "";
+  return {
+    name: "Saturn complex",
+    citation: citation("Saturn", saturn),
+    theme: `The internalised authority lives in ${saturn.sign}${houseStr} (ruled by ${ruler}). What you cannot do is what you have been measuring yourself against.`,
+    prompt:
+      "Where today did you treat 'not yet good enough' as if it were factual?",
+  };
+}
+
+function deriveMoonAnima(chart: ComputedChart): NamedShadow | null {
+  const moon = placement(chart, "Moon");
+  if (!moon) return null;
+  return {
+    name: "Moon-anima",
+    citation: citation("Moon", moon),
+    theme: `The inner relational self speaks in the dialect of ${moon.sign}. The partner you keep meeting is wearing this signature, projected outward until you take it back.`,
+    prompt:
+      `Where do you ask another person to hold the ${moon.sign}-quality you have not yet given yourself?`,
+  };
+}
+
+function deriveChironWound(chart: ComputedChart): NamedShadow | null {
+  const chiron = placement(chart, "Chiron");
+  if (!chiron) return null;
+  return {
+    name: "Chiron wound",
+    citation: citation("Chiron", chiron),
+    theme:
+      `The ${chiron.sign} wound that re-opens in the same shape. It is not a flaw to be cured; it is the apprenticeship that makes you the teacher of it for others.`,
+    prompt:
+      `Where this week did the old ${chiron.sign} ache flicker — and what would treating it as material instead of wound look like?`,
+  };
+}
+
 export function computeJungian(
   chart: ComputedChart,
   hd: HumanDesignData,
 ): JungianData {
+  const namedShadows: NamedShadow[] = [
+    deriveContraSun(chart),
+    derivePlutoTwelfth(chart),
+    deriveSaturnComplex(chart),
+    deriveMoonAnima(chart),
+    deriveChironWound(chart),
+  ].filter((s): s is NamedShadow => s !== null);
+
   const shadowSeeds: ShadowSeed[] = [];
 
   for (const a of chart.aspects) {
@@ -71,18 +259,6 @@ export function computeJungian(
     });
   }
 
-  // 12th-house tenants → unconscious material
-  for (const b of chart.bodies) {
-    if (b.house === 12) {
-      shadowSeeds.push({
-        source: `${b.body} in the 12th house`,
-        theme: `${b.body} as a private, mostly invisible motivator`,
-        prompt: `Where might ${b.body}'s themes be operating outside your awareness this week?`,
-      });
-    }
-  }
-
-  // Integration lines — practical bridge actions
   const integrationLines: string[] = [];
   if (hd.openCenters.includes("Throat")) {
     integrationLines.push(
@@ -111,5 +287,5 @@ export function computeJungian(
     );
   }
 
-  return { shadowSeeds, integrationLines };
+  return { namedShadows, shadowSeeds, integrationLines };
 }

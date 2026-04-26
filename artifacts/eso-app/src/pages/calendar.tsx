@@ -1,15 +1,57 @@
 import { useState } from "react";
-import { useGetMyCalendar } from "@workspace/api-client-react";
-import { format, addDays, subDays, startOfWeek, endOfWeek, parseISO } from "date-fns";
-import { Loader2, ChevronLeft, ChevronRight, Moon, AlertTriangle } from "lucide-react";
+import {
+  useGetMyCalendar,
+  useGetMyCalendarWindow,
+  getGetMyCalendarWindowQueryKey,
+} from "@workspace/api-client-react";
+import { format, addDays, subDays, startOfWeek, parseISO } from "date-fns";
+import { Loader2, ChevronLeft, ChevronRight, Moon, AlertTriangle, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+
+type SelectedWindow = {
+  date: string;
+  kind: "sacred" | "compound" | "birth-echo" | "new-moon" | "full-moon" | "daily";
+  name?: string;
+};
+
+function inferKind(windowName: string): SelectedWindow["kind"] {
+  const n = windowName.toLowerCase();
+  if (n.includes("compound")) return "compound";
+  if (n.includes("birth date echo")) return "birth-echo";
+  if (n.includes("new moon")) return "new-moon";
+  if (n.includes("full moon")) return "full-moon";
+  return "sacred";
+}
 
 export default function CalendarPage() {
   // Start with current week
   const [currentDate, setCurrentDate] = useState(new Date());
   const [isMonthView, setIsMonthView] = useState(false);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [selectedWindow, setSelectedWindow] = useState<SelectedWindow | null>(null);
+
+  const windowQuery = useGetMyCalendarWindow(
+    selectedWindow
+      ? {
+          date: selectedWindow.date,
+          kind: selectedWindow.kind,
+          ...(selectedWindow.name ? { name: selectedWindow.name } : {}),
+        }
+      : { date: "1970-01-01", kind: "daily" },
+    {
+      query: {
+        enabled: !!selectedWindow,
+        queryKey: selectedWindow
+          ? getGetMyCalendarWindowQueryKey({
+              date: selectedWindow.date,
+              kind: selectedWindow.kind,
+              ...(selectedWindow.name ? { name: selectedWindow.name } : {}),
+            })
+          : ["calendar-window-disabled"],
+      },
+    },
+  );
 
   // Determine range based on view
   const daysToFetch = isMonthView ? 28 : 7;
@@ -183,13 +225,26 @@ export default function CalendarPage() {
                     <h4 className="text-xs tracking-widest uppercase text-primary/80 font-medium">Sacred Windows</h4>
                     <div className="space-y-3">
                       {dayDetails.sacredWindows.map((w: any, i: number) => (
-                        <div key={i} className="p-3 bg-primary/5 border border-primary/10 rounded-lg">
+                        <button
+                          key={i}
+                          onClick={() =>
+                            setSelectedWindow({
+                              date: dayDetails.date,
+                              kind: inferKind(w.name),
+                              name: w.name,
+                            })
+                          }
+                          className="w-full text-left p-3 bg-primary/5 border border-primary/10 rounded-lg hover:bg-primary/10 hover:border-primary/30 transition-colors group"
+                        >
                           <div className="flex justify-between items-center mb-1">
-                            <span className="font-medium text-sm text-foreground">{w.name}</span>
+                            <span className="font-medium text-sm text-foreground flex items-center gap-2">
+                              {w.name}
+                              <BookOpen size={12} className="text-primary/60 group-hover:text-primary" />
+                            </span>
                             <span className="text-[10px] uppercase text-primary border border-primary/20 px-1.5 rounded">{w.intensity}</span>
                           </div>
                           <p className="text-xs text-muted-foreground leading-relaxed">{w.description}</p>
-                        </div>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -199,18 +254,71 @@ export default function CalendarPage() {
                   </div>
                 )}
 
-                <div className="pt-4 border-t border-border/50 text-center">
-                  <Button variant="ghost" className="text-primary hover:text-primary/80 hover:bg-primary/10 w-full" onClick={() => {
-                    // In a real app we'd navigate to /today with ?date=xyz
-                    // but the spec just says "Open in Today link"
-                    window.location.href = `/today?date=${dayDetails.date}`;
-                  }}>
-                    View Full Resonance Reading
+                <div className="pt-4 border-t border-border/50 text-center space-y-2">
+                  <Button
+                    variant="ghost"
+                    className="text-primary hover:text-primary/80 hover:bg-primary/10 w-full"
+                    onClick={() =>
+                      setSelectedWindow({ date: dayDetails.date, kind: "daily" })
+                    }
+                  >
+                    Read this day's reflection
                   </Button>
                 </div>
               </div>
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Window-detail reading dialog */}
+      <Dialog open={!!selectedWindow} onOpenChange={(open) => !open && setSelectedWindow(null)}>
+        <DialogContent className="sm:max-w-lg bg-card border-border max-h-[85vh] overflow-y-auto">
+          <DialogHeader className="mb-2">
+            <div className="text-xs tracking-widest uppercase text-muted-foreground mb-1">
+              {selectedWindow?.kind?.replace("-", " ")} window
+            </div>
+            <DialogTitle className="text-2xl font-serif text-foreground">
+              {windowQuery.data?.name ?? selectedWindow?.name ?? "Reading"}
+            </DialogTitle>
+            {selectedWindow && (
+              <DialogDescription className="text-xs text-muted-foreground">
+                {format(parseISO(selectedWindow.date), "EEEE, MMMM d")}
+                {windowQuery.data && (
+                  <>
+                    {" • "}
+                    <span className="text-primary uppercase tracking-wider">
+                      {windowQuery.data.intensity}
+                    </span>
+                    {" • "}
+                    {windowQuery.data.wordCount} words
+                  </>
+                )}
+              </DialogDescription>
+            )}
+          </DialogHeader>
+
+          <div className="space-y-4 pt-2">
+            {windowQuery.isLoading && (
+              <div className="flex items-center justify-center py-12">
+                <Loader2 className="w-6 h-6 animate-spin text-primary" />
+              </div>
+            )}
+            {windowQuery.isError && (
+              <p className="text-sm text-destructive">
+                Could not load this window's reading. Please try again.
+              </p>
+            )}
+            {windowQuery.data?.body
+              ?.split(/\n{2,}/)
+              .map((p: string) => p.trim())
+              .filter(Boolean)
+              .map((paragraph: string, i: number) => (
+                <p key={i} className="text-foreground/90 font-light leading-relaxed text-[0.95rem]">
+                  {paragraph}
+                </p>
+              ))}
+          </div>
         </DialogContent>
       </Dialog>
 

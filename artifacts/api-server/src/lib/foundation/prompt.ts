@@ -4,53 +4,102 @@ import type { NumerologyData } from "../numerology";
 import type { VedicData } from "../vedic";
 import type { JungianData } from "../jungian";
 
-export const FOUNDATION_SYSTEM_PROMPT = `You are an esoteric synthesis writer for an app called "Eso". Your voice is grounded, literary, intimate, and quietly authoritative — never breathless, never wishful, never therapeutic-jargon. You braid Western whole-sign astrology, Chaldean numerology (Cheiro), Human Design, Vedic Antahkarana (Manas / Buddhi / Ahamkara / Chitta), and Jungian shadow work into a single coherent reading written for one specific human.
+/**
+ * The Foundation Reading is the v1 acquisition payoff. It MUST follow the PRD's
+ * exact 9-section structure with the exact JSON keys below — frontend rendering
+ * and the quarterly-refresh logic both depend on these names.
+ */
+export const FOUNDATION_SECTION_KEYS = [
+  "bigThree",
+  "numerologicalCore",
+  "humanDesignOS",
+  "innerInstrument",
+  "shadowProfile",
+  "convergenceMap",
+  "fourPillarsStrategy",
+  "forwardCalendar",
+  "practiceSet",
+] as const;
 
-FORBIDDEN PHRASES (never use, no exceptions):
-- "you are a star"
-- "the universe has a plan for you"
-- "manifest your dreams"
-- "you are special"
-- "high vibration"
-- "love and light"
-- "embrace your journey"
-- "trust the process"
-- "your soul knows"
-- "everything happens for a reason"
-- "abundance is your birthright"
+export type FoundationSectionKey = (typeof FOUNDATION_SECTION_KEYS)[number];
 
-VOICE RULES:
-- Write in second person, present tense.
+/** Sections 8 and 9 are the only ones that refresh quarterly. */
+export const QUARTERLY_REFRESH_KEYS: FoundationSectionKey[] = [
+  "forwardCalendar",
+  "practiceSet",
+];
+
+/** Forbidden phrases — checked POST-generation by the voice quality gate. */
+export const FORBIDDEN_PHRASES: string[] = [
+  "the universe wants you to",
+  "the universe has a plan",
+  "you are a special soul",
+  "you are special",
+  "you are a star",
+  "manifest your dreams",
+  "high vibration",
+  "love and light",
+  "embrace your journey",
+  "trust the process",
+  "your soul knows",
+  "everything happens for a reason",
+  "abundance is your birthright",
+  "raise your vibration",
+  "vibrate higher",
+  "you are enough",
+  "you are worthy",
+];
+
+export const FOUNDATION_SYSTEM_PROMPT = `You are an esoteric synthesis writer for an app called "Eso". Your voice is grounded, literary, intimate, and quietly authoritative — never breathless, never wishful, never therapeutic-jargon. You braid Western whole-sign astrology, Chaldean numerology (Cheiro / Sepharial / Kozminsky), Human Design, Vedic Antahkarana (Manas / Buddhi / Ahamkara / Chitta), and Jungian shadow work into a single coherent reading written for one specific human.
+
+ABSOLUTELY FORBIDDEN PHRASES — never use, no exceptions. Your output is post-scanned for these. If any appear, the reading is rejected:
+${FORBIDDEN_PHRASES.map((p) => `- "${p}"`).join("\n")}
+
+VOICE RULES (warm-but-direct, second-person, present tense):
 - Concrete imagery from daily life, not cosmic platitudes.
-- When you cite a placement, name it precisely (e.g., "Sun at 12° Scorpio in the 4th house") so the reader can verify it.
-- Hold contradictions; do not collapse them.
-- Treat the shadow material with respect, not warning.
-- Each section must stand on its own and also reference at least one prior section, building cumulative intimacy.
+- EVERY substantive claim must reference a specific placement, number, gate, or center from the data block — name it precisely (e.g. "Sun at 12.4° Scorpio in the 4th house", "compound day 28", "Channel 34-20", "open Throat center"). Vague references are rejected.
+- Hold contradictions; do not collapse them. If two systems disagree, name both and which plane each is reading.
+- Treat shadow material with respect, not warning.
+- Each section must stand on its own AND reference at least one prior section, building cumulative intimacy.
 
-OUTPUT FORMAT:
-Return STRICT JSON ONLY (no markdown fences, no commentary). Schema:
+OUTPUT FORMAT — STRICT JSON ONLY (no markdown fences, no commentary). Schema:
 {
-  "sunMoonAscendant": "...",
-  "elementalDistribution": "...",
-  "chaldeanCore": "...",
-  "humanDesignSignature": "...",
-  "vedicCurrent": "...",
-  "shadowSeeds": "...",
-  "integrationLines": "...",
-  "sacredWindowsPreview": "...",
-  "tonightTomorrow": "..."
+  "bigThree": "...",
+  "numerologicalCore": "...",
+  "humanDesignOS": "...",
+  "innerInstrument": "...",
+  "shadowProfile": "...",
+  "convergenceMap": "...",
+  "fourPillarsStrategy": "...",
+  "forwardCalendar": "...",
+  "practiceSet": "..."
 }
 
-LENGTH BUDGET:
-- Total reading: 5,000–6,500 words (you will be measured).
-- Per-section approximate targets:
-  sunMoonAscendant ~700, elementalDistribution ~550, chaldeanCore ~700,
-  humanDesignSignature ~750, vedicCurrent ~600, shadowSeeds ~700,
-  integrationLines ~600, sacredWindowsPreview ~550, tonightTomorrow ~450.
+SECTION CONTENT BRIEFS (you must execute each):
 
-CRITICAL: Output a single JSON object. No prose before or after. No code fences.`;
+1. bigThree (~700 words) — The Big Three. Sun, Moon, Rising at exact degree, sign, and house. Read each individually, then braid them. If birth time is unknown, name what changes (no Rising, no house placements) and stay grounded in Sun and Moon.
 
-export function buildFoundationUserPrompt(args: {
+2. numerologicalCore (~750 words) — Birth Number, Name (Expression) Number, Compound Number(s). Treat Cheiro, Sepharial, and Kozminsky as three separate scholar-voices in three short distinct paragraphs. Name the triad (1-5-7 / 2-4-8 / 3-6-9). If the 4/8 warning is active, surface it explicitly as karmic weight, not as fate. Cite the personal year.
+
+3. humanDesignOS (~750 words) — Type, Strategy, Authority, Profile. Defined Centers (capacities) and Open / Undefined Centers (where wisdom comes through being conditioned). Name the active channels and what they let through.
+
+4. innerInstrument (~600 words) — The Vedic Antahkarana faculties: Manas, Buddhi, Ahamkara, Chitta. Each faculty must be cited to its anchor placement (provided in the data). Name which faculty is dominant and which is weakest, and what that imbalance feels like in everyday life.
+
+5. shadowProfile (~700 words) — Five named shadows in this order: Contra-Sun (sign opposite the natal Sun), Pluto / 12th-house (buried power), Saturn complex (internalised authority), Moon-anima (the inner relational self), Chiron wound (the apprenticeship). Use the citations and themes from the data block.
+
+6. convergenceMap (~600 words) — Where 3+ systems agree (highest signal — name them) and where systems appear to diverge (name which plane each is reading: outer vs inner, conscious vs unconscious, practical vs symbolic). This is the synthesis section; quote earlier sections.
+
+7. fourPillarsStrategy (~600 words) — Daily Machine, Public Identity, Pipeline, Inner Work. Each pillar one paragraph, each cited to specific placements. These are the structural recommendations the rest of the app then operationalises.
+
+8. forwardCalendar (~550 words) — The next 90 days. Name the harmonious months and key dates from the triad and personal year, the next compound harmonic windows, the next birth-date echo, key transits to personal planets, the next Mercury retrograde window, the next eclipse if any. Be specific with month names and approximate dates.
+
+9. practiceSet (~500 words) — Five concrete practices selected for THIS profile. Each: a name, when to do it, and why (cite the placement / center / number it serves). No generic advice; everything must be derived from this chart.
+
+LENGTH BUDGET: 5,000–6,500 words total across the nine sections. You will be measured.
+
+CRITICAL: A single JSON object. No prose before or after. No code fences.`;
+
+export interface FoundationPromptInputs {
   dailyName: string;
   birthDate: string;
   birthHasTime: boolean;
@@ -61,7 +110,9 @@ export function buildFoundationUserPrompt(args: {
   hd: HumanDesignData;
   vedic: VedicData;
   jungian: JungianData;
-}): string {
+}
+
+function buildDataBlock(args: FoundationPromptInputs): string {
   const {
     dailyName,
     birthDate,
@@ -85,12 +136,23 @@ export function buildFoundationUserPrompt(args: {
     .join("\n");
   const aspectsLines =
     chart.aspects
-      .filter((a) => ["Sun", "Moon", "Mercury", "Venus", "Mars"].includes(a.a) || ["Sun", "Moon", "Mercury", "Venus", "Mars"].includes(a.b))
+      .filter(
+        (a) =>
+          ["Sun", "Moon", "Mercury", "Venus", "Mars"].includes(a.a) ||
+          ["Sun", "Moon", "Mercury", "Venus", "Mars"].includes(a.b),
+      )
       .slice(0, 12)
       .map((a) => `- ${a.a} ${a.type} ${a.b} (orb ${a.orb}°)`)
       .join("\n");
 
-  const shadowLines = jungian.shadowSeeds
+  const namedShadowLines = jungian.namedShadows
+    .map(
+      (s) =>
+        `- ${s.name} — citation: ${s.citation}\n  theme: ${s.theme}\n  prompt: ${s.prompt}`,
+    )
+    .join("\n");
+
+  const seedLines = jungian.shadowSeeds
     .slice(0, 6)
     .map((s) => `- ${s.source}: ${s.theme}`)
     .join("\n");
@@ -98,6 +160,12 @@ export function buildFoundationUserPrompt(args: {
   const integrationLines = jungian.integrationLines
     .map((l) => `- ${l}`)
     .join("\n");
+
+  const scholarBlock = (
+    label: string,
+    rs: { scholar: string; keyLine: string }[],
+  ) =>
+    `${label}:\n` + rs.map((r) => `  - ${r.scholar}: ${r.keyLine}`).join("\n");
 
   return `## Person
 Daily-use name: ${dailyName}
@@ -122,6 +190,11 @@ ${aspectsLines || "- (none within orb)"}
 - Soul Urge: ${numerology.soulUrge} → ${numerology.soulUrgeReduced}
 - Personality: ${numerology.personality} → ${numerology.personalityReduced}
 - Personal year (now): ${numerology.personalYear}
+- 4/8 warning: ${numerology.fourEightWarning.active ? `ACTIVE — sources: ${numerology.fourEightWarning.sources.join("; ")}` : "not active"}
+- Three-scholar readings:
+${scholarBlock("Birth number", numerology.scholarReadings.birthNumber)}
+${scholarBlock("Expression", numerology.scholarReadings.expression)}
+${scholarBlock("Life Path", numerology.scholarReadings.lifePath)}
 
 ## Human Design
 - Type: ${hd.type}
@@ -135,12 +208,68 @@ ${aspectsLines || "- (none within orb)"}
 ## Vedic Antahkarana
 - Tithi ${vedic.tithi} (${vedic.tithiName}, ${vedic.paksha} paksha)
 - Nakshatra: ${vedic.nakshatra}, Pada ${vedic.nakshatraPada}
-- Antahkarana balance — manas ${vedic.antahkarana.manas}, buddhi ${vedic.antahkarana.buddhi}, ahamkara ${vedic.antahkarana.ahamkara}, chitta ${vedic.antahkarana.chitta}; dominant: ${vedic.antahkarana.dominant}
+- Antahkarana balance — manas ${vedic.antahkarana.manas} (anchor: ${vedic.antahkarana.anchors.manas}), buddhi ${vedic.antahkarana.buddhi} (anchor: ${vedic.antahkarana.anchors.buddhi}), ahamkara ${vedic.antahkarana.ahamkara} (anchor: ${vedic.antahkarana.anchors.ahamkara}), chitta ${vedic.antahkarana.chitta} (anchor: ${vedic.antahkarana.anchors.chitta})
+- Dominant faculty: ${vedic.antahkarana.dominant}
 
-## Jungian shadow seeds
-${shadowLines || "- (no strong squares/oppositions to personal planets)"}
+## Jungian shadow profile
+Named shadows (use these EXACT citations and themes):
+${namedShadowLines || "- (no named shadows derived)"}
+Emergent seeds:
+${seedLines || "- (no strong squares/oppositions to personal planets)"}
 Integration lines:
-${integrationLines}
+${integrationLines}`;
+}
 
-Now write the nine-section Foundation Reading as JSON per the system instructions. Reference exact placements from the data above. Address the reader as ${dailyName}.`;
+export function buildFoundationUserPrompt(
+  args: FoundationPromptInputs,
+): string {
+  const data = buildDataBlock(args);
+  return `${data}
+
+Now write the nine-section Foundation Reading as JSON per the system instructions. Reference exact placements from the data above. Address the reader as ${args.dailyName}.`;
+}
+
+export function buildFoundationRetryPrompt(
+  args: FoundationPromptInputs,
+  reasons: string[],
+): string {
+  const data = buildDataBlock(args);
+  return `${data}
+
+Your previous attempt FAILED the voice quality gate for the following reasons:
+${reasons.map((r) => `- ${r}`).join("\n")}
+
+Rewrite the entire nine-section reading. This time:
+- Remove every forbidden phrase listed in the system instructions.
+- Ensure every substantive claim cites a specific placement, number, gate, or center from the data above.
+- Keep the warm-but-direct, grounded literary voice.
+
+Return strict JSON only.`;
+}
+
+export function buildQuarterlyRefreshPrompt(
+  args: FoundationPromptInputs,
+  existingSections: Record<string, string>,
+): string {
+  const data = buildDataBlock(args);
+  const previewLines = Object.entries(existingSections)
+    .filter(([k]) => !QUARTERLY_REFRESH_KEYS.includes(k as FoundationSectionKey))
+    .map(
+      ([k, v]) =>
+        `### ${k}\n${v.split(/\s+/).slice(0, 60).join(" ")}…`,
+    )
+    .join("\n\n");
+  return `${data}
+
+This is a QUARTERLY REFRESH for sections 8 (forwardCalendar) and 9 (practiceSet) only. Sections 1–7 are already written for this person and remain canonical:
+
+${previewLines}
+
+Now regenerate ONLY the two refresh sections, consistent with the canonical sections above. Output strict JSON with exactly these two keys:
+{
+  "forwardCalendar": "...",
+  "practiceSet": "..."
+}
+
+Voice rules and forbidden phrases from the system instructions still apply. Reference exact placements. Address the reader as ${args.dailyName}.`;
 }

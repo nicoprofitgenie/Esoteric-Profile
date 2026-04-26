@@ -47,6 +47,14 @@ export interface DailyComponents {
   compoundBonus: number;
 }
 
+export interface NextWindow {
+  name: string;
+  date: string;
+  daysUntil: number;
+  intensity: "low" | "medium" | "high";
+  description: string;
+}
+
 export interface DailyFactors {
   personalDay: number;
   moonSign: string;
@@ -61,6 +69,9 @@ export interface DailyFactors {
   birthEcho: string | null;
   compoundHarmonic: string | null;
   keyTransits: DailyTransit[];
+  suggestedActions: string[];
+  contraindication: string;
+  nextHighSignalWindow: NextWindow | null;
 }
 
 export interface DailyResonance {
@@ -273,6 +284,30 @@ export function computeDailyResonance(args: {
     sacredWindows,
   });
 
+  const suggestedActions = buildSuggestedActions({
+    hd: args.hd,
+    phaseName: phase.name,
+    moonSignName,
+    sacredWindows,
+    score,
+    triadHit: triadSet.has(personalDay),
+    personalDayMatchesBirth: personalDay === userBirthNum,
+  });
+  const contraindication = buildContraindication({
+    merc,
+    voc,
+    eclipse,
+    score,
+  });
+  const nextHighSignalWindow = projectNextHighSignalWindow({
+    today: noonUtc,
+    timezone: args.timezone,
+    natal: args.natal,
+    natalBirthDate: args.natalBirthDate,
+    dailyName: args.dailyName,
+    horizonDays: 60,
+  });
+
   const factors: DailyFactors = {
     personalDay,
     moonSign: moonSignName,
@@ -287,6 +322,9 @@ export function computeDailyResonance(args: {
     birthEcho,
     compoundHarmonic,
     keyTransits: topTransits,
+    suggestedActions,
+    contraindication,
+    nextHighSignalWindow,
   };
 
   return {
@@ -351,4 +389,136 @@ function buildNarrative(args: {
 
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
+}
+
+function buildSuggestedActions(args: {
+  hd: HumanDesignData;
+  phaseName: string;
+  moonSignName: string;
+  sacredWindows: SacredWindow[];
+  score: number;
+  triadHit: boolean;
+  personalDayMatchesBirth: boolean;
+}): string[] {
+  const out: string[] = [];
+  if (args.personalDayMatchesBirth) {
+    out.push(
+      "Personal-day numerology matches your birth number — initiate the one project that has been waiting on a green light.",
+    );
+  }
+  if (args.sacredWindows.some((w) => w.intensity === "high")) {
+    out.push(
+      "A high-intensity window is open — protect a focused 90-minute block for the most consequential work on your list.",
+    );
+  }
+  if (args.phaseName === "New Moon") {
+    out.push(
+      "New Moon — write the next-cycle intention by hand and seal it in an envelope.",
+    );
+  } else if (args.phaseName === "Full Moon") {
+    out.push(
+      "Full Moon — name what is finished and stage one small, visible release.",
+    );
+  } else if (
+    args.phaseName === "Waxing Gibbous" ||
+    args.phaseName === "Waxing Crescent"
+  ) {
+    out.push("Waxing energy — make one outbound move that requires courage.");
+  } else if (args.phaseName === "Waning Gibbous") {
+    out.push(
+      "Waning gibbous — debrief the last cycle in writing while the lesson is still warm.",
+    );
+  }
+  if (args.hd.authority.startsWith("Emotional")) {
+    out.push(
+      "Emotional authority: sleep on any decision that arrived in the last 24 hours.",
+    );
+  } else if (args.hd.authority === "Sacral") {
+    out.push("Sacral authority: act on one clear gut yes before noon.");
+  } else if (args.hd.authority === "Splenic") {
+    out.push(
+      "Splenic authority: honour the first quiet impulse without negotiating it.",
+    );
+  } else {
+    out.push(
+      "Talk one decision out loud with a trusted other before the day ends.",
+    );
+  }
+  if (args.triadHit && out.length < 2) {
+    out.push(
+      "Triad-favoured day — schedule the conversation you have been avoiding.",
+    );
+  }
+  if (args.score >= 70 && out.length < 2) {
+    out.push("Resonance is high — say yes to one invitation that scares you.");
+  }
+  return out.slice(0, 2);
+}
+
+function buildContraindication(args: {
+  merc: boolean;
+  voc: boolean;
+  eclipse: boolean;
+  score: number;
+}): string {
+  if (args.eclipse) {
+    return "Avoid signing contracts or making irreversible declarations — eclipse fields hide information that surfaces later.";
+  }
+  if (args.merc && args.voc) {
+    return "Avoid launching anything new and double-check anything you send — Mercury retrograde stacked on a void Moon doubles re-do risk.";
+  }
+  if (args.merc) {
+    return "Avoid first-draft sends to important parties — review tone and facts twice before pressing publish.";
+  }
+  if (args.voc) {
+    return "Avoid kicking off new initiatives — void-of-course Moon hours rarely take root the way you intend.";
+  }
+  if (args.score < 45) {
+    return "Avoid high-stakes negotiation today; conserve resources for a day with cleaner support.";
+  }
+  return "Avoid scattering attention across more than two priorities — choose what gets the centre and let the rest wait.";
+}
+
+function projectNextHighSignalWindow(args: {
+  today: Date;
+  timezone: string;
+  natal: ComputedChart;
+  natalBirthDate: string;
+  dailyName: string;
+  horizonDays: number;
+}): NextWindow | null {
+  const startMs = args.today.getTime();
+  const dayMs = 86400_000;
+  // Skip today (we already report sacredWindows for today separately).
+  for (let offset = 1; offset <= args.horizonDays; offset++) {
+    const candidate = new Date(startMs + offset * dayMs);
+    const candidateNoon = new Date(
+      Date.UTC(
+        candidate.getUTCFullYear(),
+        candidate.getUTCMonth(),
+        candidate.getUTCDate(),
+        12,
+      ),
+    );
+    const ws = computeSacredWindows({
+      date: candidateNoon,
+      natal: args.natal,
+      natalBirthDate: args.natalBirthDate,
+      dailyName: args.dailyName,
+    });
+    const high =
+      ws.find((w) => w.intensity === "high") ??
+      ws.find((w) => w.intensity === "medium");
+    if (high) {
+      const isoDate = candidateNoon.toISOString().split("T")[0]!;
+      return {
+        name: high.name,
+        date: isoDate,
+        daysUntil: offset,
+        intensity: high.intensity,
+        description: high.description,
+      };
+    }
+  }
+  return null;
 }

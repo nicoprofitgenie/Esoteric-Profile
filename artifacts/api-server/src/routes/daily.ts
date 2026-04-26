@@ -3,7 +3,11 @@ import { Router, type IRouter } from "express";
 import { requireAuth, type AuthedRequest } from "../middlewares/requireAuth";
 import { getProfileByUserId } from "../lib/profileService";
 import { computeInsightsForProfile } from "../lib/insights";
-import { computeDailyResonance } from "../lib/dailyResonance";
+import {
+  computeDailyResonance,
+  type DailyResonance,
+} from "../lib/dailyResonance";
+import { getCachedDaily, setCachedDaily } from "../lib/windowReading";
 
 const router: IRouter = Router();
 
@@ -23,6 +27,20 @@ router.get("/me/daily", requireAuth, async (req, res) => {
     typeof req.query.tz === "string" && req.query.tz.length > 0
       ? req.query.tz
       : profile.birthTimezone;
+  const noCache = req.query.refresh === "1";
+
+  if (!noCache) {
+    const cached = (await getCachedDaily({
+      clerkUserId: profile.clerkUserId,
+      chartHash: profile.chartHash,
+      date,
+    })) as DailyResonance | null;
+    if (cached) {
+      res.setHeader("X-Cache", "HIT");
+      res.json(cached);
+      return;
+    }
+  }
 
   const insights = computeInsightsForProfile(profile);
   const resonance = computeDailyResonance({
@@ -33,6 +51,15 @@ router.get("/me/daily", requireAuth, async (req, res) => {
     natalBirthDate: profile.birthDate,
     dailyName: profile.dailyName,
   });
+
+  await setCachedDaily({
+    clerkUserId: profile.clerkUserId,
+    chartHash: profile.chartHash,
+    date,
+    score: resonance.score,
+    payload: resonance,
+  });
+  res.setHeader("X-Cache", "MISS");
   res.json(resonance);
 });
 

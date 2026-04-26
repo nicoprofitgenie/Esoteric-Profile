@@ -17,6 +17,11 @@ export interface FoundationPayload {
   model?: string | null;
   /** @nullable */
   generatedAt?: string | null;
+  /**
+   * Quarter label (YYYY-Q[1-4]) when sections 8-9 were last generated.
+   * @nullable
+   */
+  lastQuarterRef?: string | null;
   /** @nullable */
   error?: string | null;
 }

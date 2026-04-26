@@ -216,17 +216,21 @@ export const GetMyFoundationResponse = zod.object({
   status: zod.string().describe("ready | generating | missing | error"),
   sections: zod
     .union([
-      zod.object({
-        sunMoonAscendant: zod.string(),
-        elementalDistribution: zod.string(),
-        chaldeanCore: zod.string(),
-        humanDesignSignature: zod.string(),
-        vedicCurrent: zod.string(),
-        shadowSeeds: zod.string(),
-        integrationLines: zod.string(),
-        sacredWindowsPreview: zod.string(),
-        tonightTomorrow: zod.string(),
-      }),
+      zod
+        .object({
+          bigThree: zod.string(),
+          numerologicalCore: zod.string(),
+          humanDesignOS: zod.string(),
+          innerInstrument: zod.string(),
+          shadowProfile: zod.string(),
+          convergenceMap: zod.string(),
+          fourPillarsStrategy: zod.string(),
+          forwardCalendar: zod.string(),
+          practiceSet: zod.string(),
+        })
+        .describe(
+          "Nine PRD-spec sections. Sections 8 (forwardCalendar) and 9 (practiceSet)\nregenerate quarterly while sections 1-7 stay cached by chartHash.\n",
+        ),
       zod.null(),
     ])
     .optional()
@@ -234,6 +238,12 @@ export const GetMyFoundationResponse = zod.object({
   wordCount: zod.number(),
   model: zod.string().nullish(),
   generatedAt: zod.string().nullish(),
+  lastQuarterRef: zod
+    .string()
+    .nullish()
+    .describe(
+      "Quarter label (YYYY-Q[1-4]) when sections 8-9 were last generated.",
+    ),
   error: zod.string().nullish(),
 });
 
@@ -294,7 +304,56 @@ export const GetMyDailyResponse = zod.object({
         exact: zod.number(),
       }),
     ),
+    suggestedActions: zod
+      .array(zod.string())
+      .optional()
+      .describe("Two PRD-spec recommended actions for today."),
+    contraindication: zod
+      .string()
+      .optional()
+      .describe("One PRD-spec activity to avoid today."),
+    nextHighSignalWindow: zod
+      .union([
+        zod.object({
+          name: zod.string(),
+          date: zod.string().describe("ISO YYYY-MM-DD"),
+          daysUntil: zod.number(),
+          intensity: zod.string().describe("low | medium | high"),
+          description: zod.string(),
+        }),
+        zod.null(),
+      ])
+      .optional()
+      .describe("Soonest upcoming sacred \/ harmonic window with countdown."),
   }),
+});
+
+/**
+ * @summary Get a generated 250-350 word reading for a specific window
+ */
+export const GetMyCalendarWindowQueryParams = zod.object({
+  date: zod.coerce.string(),
+  kind: zod.coerce
+    .string()
+    .describe(
+      'Window kind slug (e.g. \"sacred\", \"compound\", \"birth-echo\", \"new-moon\", \"full-moon\", \"daily\")',
+    ),
+  name: zod.coerce
+    .string()
+    .optional()
+    .describe(
+      "Specific window name to disambiguate when several open the same day",
+    ),
+});
+
+export const GetMyCalendarWindowResponse = zod.object({
+  date: zod.string(),
+  kind: zod.string(),
+  name: zod.string(),
+  intensity: zod.string(),
+  wordCount: zod.number(),
+  body: zod.string(),
+  cachedAt: zod.string().nullish(),
 });
 
 /**

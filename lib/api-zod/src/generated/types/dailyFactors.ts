@@ -5,6 +5,7 @@
  * API specification for the Eso App esoteric profile and daily resonance service.
  * OpenAPI spec version: 0.1.0
  */
+import type { NextWindow } from "./nextWindow";
 import type { SacredWindow } from "./sacredWindow";
 import type { Transit } from "./transit";
 
@@ -24,4 +25,10 @@ export interface DailyFactors {
   /** @nullable */
   compoundHarmonic: string | null;
   keyTransits: Transit[];
+  /** Two PRD-spec recommended actions for today. */
+  suggestedActions?: string[];
+  /** One PRD-spec activity to avoid today. */
+  contraindication?: string;
+  /** Soonest upcoming sacred / harmonic window with countdown. */
+  nextHighSignalWindow?: NextWindow | null;
 }

@@ -1,13 +1,15 @@
+import { useState } from "react";
 import {
   useGetMyProfile,
   useGetMyDaily,
   getGetMyDailyQueryKey,
 } from "@workspace/api-client-react";
 import { format } from "date-fns";
-import { Loader2, Info } from "lucide-react";
+import { Loader2, Info, ChevronDown, ChevronRight } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export default function Today() {
+  const [whyOpen, setWhyOpen] = useState(false);
   const { data: profileEnv, isLoading: isProfileLoading } = useGetMyProfile();
   const profile = profileEnv?.profile;
 
@@ -103,24 +105,69 @@ export default function Today() {
         </div>
       </div>
 
-      {/* Breakdown grid */}
-      <div className="grid md:grid-cols-2 gap-8 pt-8 border-t border-border/50">
-        
-        {/* Components */}
-        <section className="space-y-6">
-          <h3 className="text-sm font-medium tracking-widest uppercase text-muted-foreground flex items-center gap-2">
-            Weighted Factors
-            <Tooltip>
-              <TooltipTrigger>
-                <Info size={14} className="text-muted-foreground/50 hover:text-muted-foreground" />
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs text-xs">
-                These scores evaluate how harmoniously today's cosmic and numerological conditions interact with your natal blueprint.
-              </TooltipContent>
-            </Tooltip>
-          </h3>
-          
-          <div className="space-y-4 bg-card border border-border rounded-xl p-5">
+      {/* Suggested Actions + Contraindication */}
+      <section className="grid md:grid-cols-3 gap-4 pt-8 border-t border-border/50">
+        <div className="md:col-span-2 bg-card border border-border rounded-xl p-5 space-y-4">
+          <h3 className="text-sm font-medium tracking-widest uppercase text-muted-foreground">Today, lean into</h3>
+          <ul className="space-y-3">
+            {(daily.factors.suggestedActions ?? []).map((action: string, i: number) => (
+              <li key={i} className="flex gap-3 text-foreground/90 leading-relaxed">
+                <span className="text-primary font-mono text-sm pt-0.5">0{i + 1}</span>
+                <span className="text-sm">{action}</span>
+              </li>
+            ))}
+            {(daily.factors.suggestedActions ?? []).length === 0 && (
+              <li className="text-sm text-muted-foreground italic">
+                No specific lean today — proceed with your standard rhythm.
+              </li>
+            )}
+          </ul>
+        </div>
+        <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-5 space-y-3">
+          <h3 className="text-sm font-medium tracking-widest uppercase text-amber-500/80">Avoid</h3>
+          <p className="text-sm text-foreground/90 leading-relaxed">{daily.factors.contraindication}</p>
+        </div>
+      </section>
+
+      {/* Next high-signal window countdown */}
+      {daily.factors.nextHighSignalWindow && (
+        <section className="bg-primary/5 border border-primary/20 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h3 className="text-xs font-medium tracking-widest uppercase text-primary/80 mb-1">Next high-signal window</h3>
+            <p className="text-foreground font-serif text-lg">{daily.factors.nextHighSignalWindow.name}</p>
+            <p className="text-sm text-muted-foreground mt-1">{daily.factors.nextHighSignalWindow.description}</p>
+          </div>
+          <div className="flex flex-col items-start md:items-end shrink-0">
+            <span className="text-3xl font-serif text-primary">
+              {daily.factors.nextHighSignalWindow.daysUntil}
+              <span className="text-sm text-muted-foreground ml-1 font-sans">{daily.factors.nextHighSignalWindow.daysUntil === 1 ? "day" : "days"}</span>
+            </span>
+            <span className="text-xs text-muted-foreground mt-1">
+              {format(new Date(daily.factors.nextHighSignalWindow.date + "T00:00:00"), "EEE, MMM d")}
+            </span>
+          </div>
+        </section>
+      )}
+
+      {/* Why? expandable component breakdown */}
+      <section className="space-y-3 pt-2">
+        <button
+          onClick={() => setWhyOpen((s) => !s)}
+          className="flex items-center gap-2 text-sm font-medium tracking-widest uppercase text-muted-foreground hover:text-primary transition-colors"
+        >
+          {whyOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          Why this score?
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span><Info size={14} className="text-muted-foreground/50" /></span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs text-xs">
+              The seven weighted components that produced today's overall resonance score.
+            </TooltipContent>
+          </Tooltip>
+        </button>
+        {whyOpen && (
+          <div className="space-y-4 bg-card border border-border rounded-xl p-5 animate-in fade-in slide-in-from-top-2 duration-300">
             {[
               { label: "Transits to Natal", value: daily.components.transits, weight: 25 },
               { label: "Numerology", value: daily.components.numerology, weight: 20 },
@@ -128,66 +175,65 @@ export default function Today() {
               { label: "Lunar Phase", value: daily.components.lunarPhase, weight: 10 },
               { label: "HD Authority Clarity", value: daily.components.hdAuthority, weight: 10 },
               { label: "Mercury / Void", value: daily.components.mercuryVoid, weight: 10 },
+              { label: "Compound Bonus", value: daily.components.compoundBonus, weight: 5 },
             ].map((comp, i) => (
               <div key={i} className="flex items-center justify-between group">
                 <span className="text-sm text-foreground group-hover:text-primary transition-colors">{comp.label}</span>
                 <div className="flex items-center gap-3">
                   <div className="w-24 h-1.5 bg-muted rounded-full overflow-hidden">
-                    <div 
-                      className="h-full bg-primary/70 transition-all duration-1000" 
-                      style={{ width: `${Math.max(0, Math.min(100, (comp.value / comp.weight) * 100))}%` }} 
+                    <div
+                      className="h-full bg-primary/70 transition-all duration-1000"
+                      style={{ width: `${Math.max(0, Math.min(100, (comp.value / comp.weight) * 100))}%` }}
                     />
                   </div>
-                  <span className="text-xs text-muted-foreground w-8 text-right font-mono">{comp.value}</span>
+                  <span className="text-xs text-muted-foreground w-12 text-right font-mono">
+                    {comp.value}/{comp.weight}
+                  </span>
                 </div>
               </div>
             ))}
           </div>
-        </section>
+        )}
+      </section>
 
-        {/* Environmental Factors */}
-        <section className="space-y-6">
-          <h3 className="text-sm font-medium tracking-widest uppercase text-muted-foreground">Current Environment</h3>
-          
-          <div className="bg-card border border-border rounded-xl p-5 space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <div className="text-xs text-muted-foreground mb-1">Moon Sign</div>
-                <div className="font-medium text-foreground">{daily.factors.moonSign} <span className="text-muted-foreground font-light text-sm">{daily.factors.moonSignDegree}°</span></div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground mb-1">Phase</div>
-                <div className="font-medium text-foreground">{daily.factors.lunarPhase}</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground mb-1">Personal Day</div>
-                <div className="font-medium text-foreground">{daily.factors.personalDay}</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground mb-1">Authority Focus</div>
-                <div className="font-medium text-foreground text-sm truncate" title={daily.factors.hdAuthorityNote}>{daily.factors.hdAuthorityNote}</div>
-              </div>
+      {/* Environmental Factors */}
+      <section className="space-y-6">
+        <h3 className="text-sm font-medium tracking-widest uppercase text-muted-foreground">Current Environment</h3>
+        <div className="bg-card border border-border rounded-xl p-5 space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <div className="text-xs text-muted-foreground mb-1">Moon Sign</div>
+              <div className="font-medium text-foreground">{daily.factors.moonSign} <span className="text-muted-foreground font-light text-sm">{daily.factors.moonSignDegree}°</span></div>
             </div>
-
-            {/* Flags */}
-            <div className="pt-4 mt-4 border-t border-border flex flex-wrap gap-2">
-              {daily.factors.mercuryRetrograde && (
-                <span className="px-2.5 py-1 text-xs font-medium bg-amber-500/10 text-amber-500 border border-amber-500/20 rounded-md">Mercury Retrograde</span>
-              )}
-              {daily.factors.voidOfCourse && (
-                <span className="px-2.5 py-1 text-xs font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20 rounded-md">Void of Course Moon</span>
-              )}
-              {daily.factors.eclipseWindow && (
-                <span className="px-2.5 py-1 text-xs font-medium bg-purple-500/10 text-purple-400 border border-purple-500/20 rounded-md">Eclipse Window</span>
-              )}
-              {!daily.factors.mercuryRetrograde && !daily.factors.voidOfCourse && !daily.factors.eclipseWindow && (
-                <span className="text-xs text-muted-foreground italic">No major disruptive flags today.</span>
-              )}
+            <div>
+              <div className="text-xs text-muted-foreground mb-1">Phase</div>
+              <div className="font-medium text-foreground">{daily.factors.lunarPhase}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground mb-1">Personal Day</div>
+              <div className="font-medium text-foreground">{daily.factors.personalDay}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground mb-1">Authority Focus</div>
+              <div className="font-medium text-foreground text-sm truncate" title={daily.factors.hdAuthorityNote}>{daily.factors.hdAuthorityNote}</div>
             </div>
           </div>
-        </section>
-
-      </div>
+          <div className="pt-4 mt-4 border-t border-border flex flex-wrap gap-2">
+            {daily.factors.mercuryRetrograde && (
+              <span className="px-2.5 py-1 text-xs font-medium bg-amber-500/10 text-amber-500 border border-amber-500/20 rounded-md">Mercury Retrograde</span>
+            )}
+            {daily.factors.voidOfCourse && (
+              <span className="px-2.5 py-1 text-xs font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20 rounded-md">Void of Course Moon</span>
+            )}
+            {daily.factors.eclipseWindow && (
+              <span className="px-2.5 py-1 text-xs font-medium bg-purple-500/10 text-purple-400 border border-purple-500/20 rounded-md">Eclipse Window</span>
+            )}
+            {!daily.factors.mercuryRetrograde && !daily.factors.voidOfCourse && !daily.factors.eclipseWindow && (
+              <span className="text-xs text-muted-foreground italic">No major disruptive flags today.</span>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* Transits & Windows */}
       <div className="grid md:grid-cols-2 gap-8">

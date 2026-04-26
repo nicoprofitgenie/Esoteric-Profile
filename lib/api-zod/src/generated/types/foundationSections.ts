@@ -6,14 +6,19 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * Nine PRD-spec sections. Sections 8 (forwardCalendar) and 9 (practiceSet)
+regenerate quarterly while sections 1-7 stay cached by chartHash.
+
+ */
 export interface FoundationSections {
-  sunMoonAscendant: string;
-  elementalDistribution: string;
-  chaldeanCore: string;
-  humanDesignSignature: string;
-  vedicCurrent: string;
-  shadowSeeds: string;
-  integrationLines: string;
-  sacredWindowsPreview: string;
-  tonightTomorrow: string;
+  bigThree: string;
+  numerologicalCore: string;
+  humanDesignOS: string;
+  innerInstrument: string;
+  shadowProfile: string;
+  convergenceMap: string;
+  fourPillarsStrategy: string;
+  forwardCalendar: string;
+  practiceSet: string;
 }

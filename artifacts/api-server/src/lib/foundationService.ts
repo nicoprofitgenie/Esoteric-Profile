@@ -9,6 +9,7 @@ import {
 import { computeInsightsForProfile } from "./insights";
 import {
   generateFoundationReading,
+  refreshForwardSections,
   type FoundationSections,
 } from "./foundation/generate";
 import { logger } from "./logger";
@@ -19,6 +20,7 @@ export interface FoundationPayload {
   wordCount: number;
   model: string | null;
   generatedAt: string | null;
+  lastQuarterRef: string | null;
   error: string | null;
 }
 
@@ -26,6 +28,13 @@ const inflight = new Map<string, Promise<void>>();
 
 function key(profile: Profile): string {
   return `${profile.clerkUserId}:${profile.chartHash}`;
+}
+
+/** "2026-Q2" style label used to detect when sections 8+9 must refresh. */
+export function currentQuarterRef(date: Date = new Date()): string {
+  const y = date.getUTCFullYear();
+  const q = Math.floor(date.getUTCMonth() / 3) + 1;
+  return `${y}-Q${q}`;
 }
 
 export async function getFoundationFor(
@@ -63,7 +72,7 @@ async function persistGenerating(profile: Profile): Promise<void> {
     });
 }
 
-async function runGeneration(profile: Profile): Promise<void> {
+async function runFullGeneration(profile: Profile): Promise<void> {
   try {
     const insights = computeInsightsForProfile(profile);
     const result = await generateFoundationReading({
@@ -87,6 +96,7 @@ async function runGeneration(profile: Profile): Promise<void> {
         sections: result.sections as unknown as Record<string, string>,
         wordCount: result.wordCount,
         model: result.model,
+        lastQuarterRef: currentQuarterRef(),
         error: null,
       })
       .onConflictDoUpdate({
@@ -99,6 +109,7 @@ async function runGeneration(profile: Profile): Promise<void> {
           sections: result.sections as unknown as Record<string, string>,
           wordCount: result.wordCount,
           model: result.model,
+          lastQuarterRef: currentQuarterRef(),
           error: null,
         },
       });
@@ -127,19 +138,75 @@ async function runGeneration(profile: Profile): Promise<void> {
   }
 }
 
-export async function ensureFoundation(profile: Profile): Promise<FoundationPayload> {
+async function runQuarterlyRefresh(
+  profile: Profile,
+  existing: FoundationReading,
+): Promise<void> {
+  try {
+    const insights = computeInsightsForProfile(profile);
+    const result = await refreshForwardSections(
+      {
+        dailyName: profile.dailyName,
+        birthDate: profile.birthDate,
+        birthHasTime: profile.birthHasTime,
+        birthTime: profile.birthTime,
+        birthLocationName: profile.birthLocationName,
+        chart: insights.chart,
+        numerology: insights.numerology,
+        hd: insights.humanDesign,
+        vedic: insights.vedic,
+        jungian: insights.jungian,
+      },
+      existing.sections as unknown as FoundationSections,
+    );
+    await db
+      .update(foundationReadingsTable)
+      .set({
+        sections: result.sections as unknown as Record<string, string>,
+        wordCount: result.wordCount,
+        model: result.model,
+        lastQuarterRef: currentQuarterRef(),
+        error: null,
+      })
+      .where(
+        and(
+          eq(foundationReadingsTable.clerkUserId, profile.clerkUserId),
+          eq(foundationReadingsTable.chartHash, profile.chartHash),
+        ),
+      );
+  } catch (err) {
+    logger.error({ err }, "Foundation quarterly refresh failed");
+    // Leave existing sections in place; don't downgrade status.
+  }
+}
+
+export async function ensureFoundation(
+  profile: Profile,
+): Promise<FoundationPayload> {
   const existing = await getFoundationFor(profile);
+
   if (existing && existing.status === "ready") {
+    // Quarterly refresh check for sections 8 + 9.
+    const now = currentQuarterRef();
+    if (existing.lastQuarterRef !== now) {
+      const k = key(profile) + ":quarterly";
+      if (!inflight.has(k)) {
+        const p = runQuarterlyRefresh(profile, existing).finally(() =>
+          inflight.delete(k),
+        );
+        inflight.set(k, p);
+      }
+    }
     return toPayload(existing);
   }
   if (existing && existing.status === "generating") {
     return toPayload(existing);
   }
-  // start generation
+  // Start full generation.
   await persistGenerating(profile);
   const k = key(profile);
   if (!inflight.has(k)) {
-    const p = runGeneration(profile).finally(() => inflight.delete(k));
+    const p = runFullGeneration(profile).finally(() => inflight.delete(k));
     inflight.set(k, p);
   }
   return {
@@ -148,15 +215,18 @@ export async function ensureFoundation(profile: Profile): Promise<FoundationPayl
     wordCount: 0,
     model: null,
     generatedAt: null,
+    lastQuarterRef: null,
     error: null,
   };
 }
 
-export async function regenerateFoundation(profile: Profile): Promise<FoundationPayload> {
+export async function regenerateFoundation(
+  profile: Profile,
+): Promise<FoundationPayload> {
   await persistGenerating(profile);
   const k = key(profile);
   if (!inflight.has(k)) {
-    const p = runGeneration(profile).finally(() => inflight.delete(k));
+    const p = runFullGeneration(profile).finally(() => inflight.delete(k));
     inflight.set(k, p);
   }
   return {
@@ -165,6 +235,7 @@ export async function regenerateFoundation(profile: Profile): Promise<Foundation
     wordCount: 0,
     model: null,
     generatedAt: null,
+    lastQuarterRef: null,
     error: null,
   };
 }
@@ -177,6 +248,7 @@ export function toPayload(row: FoundationReading): FoundationPayload {
       wordCount: row.wordCount,
       model: row.model,
       generatedAt: row.updatedAt.toISOString(),
+      lastQuarterRef: row.lastQuarterRef,
       error: null,
     };
   }
@@ -186,6 +258,7 @@ export function toPayload(row: FoundationReading): FoundationPayload {
     wordCount: 0,
     model: row.model,
     generatedAt: null,
+    lastQuarterRef: row.lastQuarterRef,
     error: row.error,
   };
 }

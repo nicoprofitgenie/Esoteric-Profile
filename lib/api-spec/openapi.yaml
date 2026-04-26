@@ -165,6 +165,52 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /me/calendar/window:
+    get:
+      operationId: getMyCalendarWindow
+      tags: [calendar]
+      summary: Get a generated 250-350 word reading for a specific window
+      parameters:
+        - in: query
+          name: date
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: kind
+          required: true
+          description: Window kind slug (e.g. "sacred", "compound", "birth-echo", "new-moon", "full-moon", "daily")
+          schema:
+            type: string
+        - in: query
+          name: name
+          required: false
+          description: Specific window name to disambiguate when several open the same day
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Window detail reading
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WindowReading"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No matching window found for that date
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Profile not yet completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /me/calendar:
     get:
       operationId: getMyCalendar
@@ -564,38 +610,44 @@ components:
           type: ["string", "null"]
         generatedAt:
           type: ["string", "null"]
+        lastQuarterRef:
+          type: ["string", "null"]
+          description: Quarter label (YYYY-Q[1-4]) when sections 8-9 were last generated.
         error:
           type: ["string", "null"]
     FoundationSections:
       type: object
+      description: |
+        Nine PRD-spec sections. Sections 8 (forwardCalendar) and 9 (practiceSet)
+        regenerate quarterly while sections 1-7 stay cached by chartHash.
       required:
-        - sunMoonAscendant
-        - elementalDistribution
-        - chaldeanCore
-        - humanDesignSignature
-        - vedicCurrent
-        - shadowSeeds
-        - integrationLines
-        - sacredWindowsPreview
-        - tonightTomorrow
+        - bigThree
+        - numerologicalCore
+        - humanDesignOS
+        - innerInstrument
+        - shadowProfile
+        - convergenceMap
+        - fourPillarsStrategy
+        - forwardCalendar
+        - practiceSet
       properties:
-        sunMoonAscendant:
+        bigThree:
           type: string
-        elementalDistribution:
+        numerologicalCore:
           type: string
-        chaldeanCore:
+        humanDesignOS:
           type: string
-        humanDesignSignature:
+        innerInstrument:
           type: string
-        vedicCurrent:
+        shadowProfile:
           type: string
-        shadowSeeds:
+        convergenceMap:
           type: string
-        integrationLines:
+        fourPillarsStrategy:
           type: string
-        sacredWindowsPreview:
+        forwardCalendar:
           type: string
-        tonightTomorrow:
+        practiceSet:
           type: string
     DailyResonance:
       type: object
@@ -687,6 +739,35 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Transit"
+        suggestedActions:
+          type: array
+          items:
+            type: string
+          description: Two PRD-spec recommended actions for today.
+        contraindication:
+          type: string
+          description: One PRD-spec activity to avoid today.
+        nextHighSignalWindow:
+          oneOf:
+            - $ref: "#/components/schemas/NextWindow"
+            - type: "null"
+          description: Soonest upcoming sacred / harmonic window with countdown.
+    NextWindow:
+      type: object
+      required: [name, date, daysUntil, intensity, description]
+      properties:
+        name:
+          type: string
+        date:
+          type: string
+          description: ISO YYYY-MM-DD
+        daysUntil:
+          type: integer
+        intensity:
+          type: string
+          description: low | medium | high
+        description:
+          type: string
     Transit:
       type: object
       required: [transiting, natal, type, orb, exact]
@@ -758,6 +839,24 @@ components:
           type: ["string", "null"]
         dailyScore:
           type: integer
+    WindowReading:
+      type: object
+      required: [date, kind, name, intensity, wordCount, body]
+      properties:
+        date:
+          type: string
+        kind:
+          type: string
+        name:
+          type: string
+        intensity:
+          type: string
+        wordCount:
+          type: integer
+        body:
+          type: string
+        cachedAt:
+          type: ["string", "null"]
     LocationResult:
       type: object
       required: [name, lat, lon, country, timezone]

@@ -23,6 +23,7 @@ import type {
   DailyResonance,
   FoundationPayload,
   GetMyCalendarParams,
+  GetMyCalendarWindowParams,
   GetMyDailyParams,
   HealthStatus,
   InsightsPayload,
@@ -31,6 +32,7 @@ import type {
   SearchLocationsParams,
   UnauthorizedResponse,
   UpsertProfileBody,
+  WindowReading,
 } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
@@ -606,6 +608,108 @@ export function useGetMyDaily<
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetMyDailyQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get a generated 250-350 word reading for a specific window
+ */
+export const getGetMyCalendarWindowUrl = (
+  params: GetMyCalendarWindowParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/me/calendar/window?${stringifiedParams}`
+    : `/api/me/calendar/window`;
+};
+
+export const getMyCalendarWindow = async (
+  params: GetMyCalendarWindowParams,
+  options?: RequestInit,
+): Promise<WindowReading> => {
+  return customFetch<WindowReading>(getGetMyCalendarWindowUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetMyCalendarWindowQueryKey = (
+  params?: GetMyCalendarWindowParams,
+) => {
+  return [`/api/me/calendar/window`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetMyCalendarWindowQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMyCalendarWindow>>,
+  TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ApiError>,
+>(
+  params: GetMyCalendarWindowParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getMyCalendarWindow>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetMyCalendarWindowQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getMyCalendarWindow>>
+  > = ({ signal }) =>
+    getMyCalendarWindow(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMyCalendarWindow>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetMyCalendarWindowQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMyCalendarWindow>>
+>;
+export type GetMyCalendarWindowQueryError = ErrorType<
+  BadRequestResponse | UnauthorizedResponse | ApiError
+>;
+
+/**
+ * @summary Get a generated 250-350 word reading for a specific window
+ */
+
+export function useGetMyCalendarWindow<
+  TData = Awaited<ReturnType<typeof getMyCalendarWindow>>,
+  TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ApiError>,
+>(
+  params: GetMyCalendarWindowParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getMyCalendarWindow>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetMyCalendarWindowQueryOptions(params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

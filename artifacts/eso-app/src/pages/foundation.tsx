@@ -97,15 +97,15 @@ export default function Foundation() {
   if (!foundationEnv?.sections) return null;
 
   const sections = [
-    { id: "sunMoonAscendant", title: "The Core Triad", content: foundationEnv.sections.sunMoonAscendant },
-    { id: "elementalDistribution", title: "Elemental Balance", content: foundationEnv.sections.elementalDistribution },
-    { id: "chaldeanCore", title: "Numerological Resonance", content: foundationEnv.sections.chaldeanCore },
-    { id: "humanDesignSignature", title: "Design & Authority", content: foundationEnv.sections.humanDesignSignature },
-    { id: "vedicCurrent", title: "Vedic Mind", content: foundationEnv.sections.vedicCurrent },
-    { id: "shadowSeeds", title: "Shadow Work", content: foundationEnv.sections.shadowSeeds },
-    { id: "integrationLines", title: "Paths of Integration", content: foundationEnv.sections.integrationLines },
-    { id: "sacredWindowsPreview", title: "Sacred Timing", content: foundationEnv.sections.sacredWindowsPreview },
-    { id: "tonightTomorrow", title: "The Immediate Horizon", content: foundationEnv.sections.tonightTomorrow },
+    { id: "bigThree", title: "The Big Three", content: foundationEnv.sections.bigThree },
+    { id: "numerologicalCore", title: "Numerological Core", content: foundationEnv.sections.numerologicalCore },
+    { id: "humanDesignOS", title: "Human Design Operating System", content: foundationEnv.sections.humanDesignOS },
+    { id: "innerInstrument", title: "The Inner Instrument", content: foundationEnv.sections.innerInstrument },
+    { id: "shadowProfile", title: "Shadow Profile", content: foundationEnv.sections.shadowProfile },
+    { id: "convergenceMap", title: "Convergence Map", content: foundationEnv.sections.convergenceMap },
+    { id: "fourPillarsStrategy", title: "Four Pillars Strategy", content: foundationEnv.sections.fourPillarsStrategy },
+    { id: "forwardCalendar", title: "Forward Calendar — Next 90 Days", content: foundationEnv.sections.forwardCalendar },
+    { id: "practiceSet", title: "Practice Set", content: foundationEnv.sections.practiceSet },
   ];
 
   return (
@@ -131,8 +131,13 @@ export default function Foundation() {
         <header className="space-y-6 pb-8 border-b border-border/50">
           <h1 className="text-4xl md:text-5xl font-serif text-foreground leading-tight">Foundation Reading</h1>
           <p className="text-xl text-muted-foreground font-light leading-relaxed">
-            A synthesized portrait of your underlying nature across five distinct esoteric frameworks.
+            A synthesized portrait braided from Western astrology, Chaldean numerology, Human Design, the Vedic Antahkarana, and Jungian shadow work.
           </p>
+          {foundationEnv.lastQuarterRef && (
+            <p className="text-xs text-muted-foreground/70 font-light tracking-wide">
+              Forward Calendar &amp; Practice Set last refreshed for {foundationEnv.lastQuarterRef}
+            </p>
+          )}
         </header>
 
         <div className="space-y-24">

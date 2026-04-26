@@ -21,6 +21,12 @@ export const foundationReadingsTable = pgTable(
     wordCount: integer("word_count").notNull().default(0),
     model: text("model"),
     error: text("error"),
+    /**
+     * Quarter reference for sections 8 (Forward Calendar) and 9 (Practice Set).
+     * When the current quarter differs from this value, those two sections are
+     * regenerated while sections 1–7 stay cached.
+     */
+    lastQuarterRef: text("last_quarter_ref"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -13,6 +13,12 @@ import { angularDistance, signOfLongitude } from "./astrology/constants";
 import { meanNodeLongitude } from "./astrology/ephemeris";
 import { bodyLongitudes } from "./astrology/ephemeris";
 
+function anchorLine(label: string, longitude: number): string {
+  const sign = signOfLongitude(longitude);
+  const within = ((longitude % 30) + 30) % 30;
+  return `${label} at ${within.toFixed(1)}° ${sign}`;
+}
+
 const NAKSHATRAS = [
   "Ashwini", "Bharani", "Krittika", "Rohini", "Mrigashira", "Ardra",
   "Punarvasu", "Pushya", "Ashlesha", "Magha", "Purva Phalguni", "Uttara Phalguni",
@@ -39,6 +45,16 @@ export interface AntahkaranaState {
   ahamkara: number;
   chitta: number;
   dominant: string;
+  /**
+   * Per-faculty placement citation — which natal body anchors each faculty.
+   * Required by the PRD so the Inner Instrument section can name the anchor.
+   */
+  anchors: {
+    manas: string;
+    buddhi: string;
+    ahamkara: string;
+    chitta: string;
+  };
 }
 
 export interface VedicData {
@@ -97,15 +113,22 @@ export function computeVedic(date: Date): VedicData {
   };
   const dominant = Object.entries(norm).sort((a, b) => b[1] - a[1])[0]![0];
 
-  void signOfLongitude; // reserved for future enrichment
-
   return {
     tithi,
     tithiName,
     paksha,
     nakshatra,
     nakshatraPada,
-    antahkarana: { ...norm, dominant },
+    antahkarana: {
+      ...norm,
+      dominant,
+      anchors: {
+        manas: anchorLine("Moon", moon.longitude),
+        buddhi: anchorLine("Mercury", mercury.longitude),
+        ahamkara: anchorLine("Sun", sun.longitude),
+        chitta: anchorLine("Saturn", saturn.longitude),
+      },
+    },
   };
 }
 
