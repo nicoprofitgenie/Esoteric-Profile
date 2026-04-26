@@ -177,6 +177,7 @@ async function runFullGeneration(profile: Profile): Promise<void> {
       hd: insights.humanDesign,
       vedic: insights.vedic,
       jungian: insights.jungian,
+      nowUtc: new Date(),
     });
     const audit = auditFieldsForSuccess(result);
     await db
@@ -288,6 +289,7 @@ async function runQuarterlyRefresh(
         hd: insights.humanDesign,
         vedic: insights.vedic,
         jungian: insights.jungian,
+        nowUtc: new Date(),
       },
       existing.sections as unknown as FoundationSections,
     );

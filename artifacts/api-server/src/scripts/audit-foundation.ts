@@ -147,6 +147,7 @@ async function generateAndSave(
       hd: insights.humanDesign,
       vedic: insights.vedic,
       jungian: insights.jungian,
+      nowUtc: new Date(),
     });
     const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
     const file = path.join(outDir, `${label}.json`);

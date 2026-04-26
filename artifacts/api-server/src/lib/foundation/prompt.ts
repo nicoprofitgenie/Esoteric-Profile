@@ -91,9 +91,9 @@ SECTION CONTENT BRIEFS (you must execute each):
 
 7. fourPillarsStrategy (~600 words) — Daily Machine, Public Identity, Pipeline, Inner Work. Each pillar one paragraph, each cited to specific placements. These are the structural recommendations the rest of the app then operationalises.
 
-8. forwardCalendar (~550 words) — The next 90 days. Name the harmonious months and key dates from the triad and personal year, the next compound harmonic windows, the next birth-date echo, key transits to personal planets, the next Mercury retrograde window, the next eclipse if any. Be specific with month names and approximate dates.
+8. forwardCalendar (~550 words) — The next 90 days, anchored to the "Calendar context (current)" block in the data section below. Use that as-of date as "now"; do NOT use any other date. Name the harmonious months and key dates from the triad and personal year, the next compound harmonic windows, the next birth-date echo (use the explicit window endpoints in the calendar context), key transits to personal planets, the next Mercury retrograde window, the next eclipse if any. Be specific with month names and approximate dates, and every date you cite must fall on or after the as-of date — never reference past quarters as if they were upcoming.
 
-9. practiceSet (~500 words) — Five concrete practices selected for THIS profile. Each: a name, when to do it, and why (cite the placement / center / number it serves). No generic advice; everything must be derived from this chart.
+9. practiceSet (~500 words) — Five concrete practices selected for THIS profile. Each: a name, when to do it, and why (cite the placement / center / number it serves). No generic advice; everything must be derived from this chart. When you reference timing (daily / weekly / monthly), tie it to the current quarter named in the Calendar context block.
 
 LENGTH BUDGET: 5,000–6,500 words total across the nine sections. You will be measured.
 
@@ -112,6 +112,88 @@ export interface FoundationPromptInputs {
   hd: HumanDesignData;
   vedic: VedicData;
   jungian: JungianData;
+  /**
+   * The "as of" instant the reading is being generated. Required so that the
+   * forwardCalendar (section 8) and practiceSet (section 9) anchor to the
+   * actual current quarter instead of falling back to whatever date the model
+   * believes is "now" (which is typically the model's training horizon and
+   * lands the prose in 2024–2025 instead of the real present).
+   */
+  nowUtc: Date;
+}
+
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+function formatYmd(d: Date): string {
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Compute the start and end of the user's current personal-year cycle —
+ * i.e. the most recent past birthday through the next upcoming birthday —
+ * relative to `now`. Used by the calendar-context block so the model can
+ * cite the correct "personal year N runs from BIRTHDAY to BIRTHDAY" window.
+ */
+function personalYearWindow(
+  birthDateIso: string,
+  now: Date,
+): { start: Date; end: Date } {
+  const [, mStr, dStr] = birthDateIso.split("-");
+  const m = Number(mStr) - 1;
+  const d = Number(dStr);
+  const ny = now.getUTCFullYear();
+  const thisYearBirthday = new Date(Date.UTC(ny, m, d));
+  if (thisYearBirthday.getTime() <= now.getTime()) {
+    return {
+      start: thisYearBirthday,
+      end: new Date(Date.UTC(ny + 1, m, d)),
+    };
+  }
+  return {
+    start: new Date(Date.UTC(ny - 1, m, d)),
+    end: thisYearBirthday,
+  };
+}
+
+function quarterLabel(now: Date): string {
+  const m = now.getUTCMonth();
+  const q = Math.floor(m / 3) + 1;
+  const monthsInQuarter = [
+    MONTH_NAMES[q * 3 - 3]!,
+    MONTH_NAMES[q * 3 - 2]!,
+    MONTH_NAMES[q * 3 - 1]!,
+  ];
+  return `Q${q} ${now.getUTCFullYear()} (${monthsInQuarter.join(", ")})`;
+}
+
+function buildCalendarContextBlock(
+  birthDateIso: string,
+  personalYear: number,
+  now: Date,
+): string {
+  const window = personalYearWindow(birthDateIso, now);
+  const next90 = new Date(now.getTime() + 90 * 24 * 3600 * 1000);
+  return `## Calendar context (current — anchor sections 8 and 9 to this)
+- As-of date: ${formatYmd(now)} (${MONTH_NAMES[now.getUTCMonth()]} ${now.getUTCDate()}, ${now.getUTCFullYear()})
+- Current quarter: ${quarterLabel(now)}
+- Personal year ${personalYear} window: ${formatYmd(window.start)} → ${formatYmd(window.end)} (next birth-date echo: ${formatYmd(window.end)})
+- Forward window for section 8: ${formatYmd(now)} → ${formatYmd(next90)} (the next 90 days; every date cited in section 8 must fall in this window or later)`;
 }
 
 function buildDataBlock(args: FoundationPromptInputs): string {
@@ -126,6 +208,7 @@ function buildDataBlock(args: FoundationPromptInputs): string {
     hd,
     vedic,
     jungian,
+    nowUtc,
   } = args;
 
   const bodiesLines = chart.bodies
@@ -169,11 +252,19 @@ function buildDataBlock(args: FoundationPromptInputs): string {
   ) =>
     `${label}:\n` + rs.map((r) => `  - ${r.scholar}: ${r.keyLine}`).join("\n");
 
+  const calendarBlock = buildCalendarContextBlock(
+    birthDate,
+    numerology.personalYear,
+    nowUtc,
+  );
+
   return `## Person
 Daily-use name: ${dailyName}
 Birth date: ${birthDate}
 Birth time: ${birthHasTime ? birthTime : "unknown (time-sensitive sections must say so)"}
 Birth location: ${birthLocationName}
+
+${calendarBlock}
 
 ## Western Astrology (tropical, whole sign)
 Ascendant: ${chart.ascendant !== null ? chart.ascendant.toFixed(2) + "°" : "unknown (no birth time)"}

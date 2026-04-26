@@ -132,6 +132,7 @@ router.post("/dev/audit-foundation", async (req, res) => {
           hd: insights.humanDesign,
           vedic: insights.vedic,
           jungian: insights.jungian,
+          nowUtc: new Date(),
         });
         // Re-run the standalone auditor so the saved report reflects exactly
         // what `pnpm run audit:foundation -- --file …` would produce.

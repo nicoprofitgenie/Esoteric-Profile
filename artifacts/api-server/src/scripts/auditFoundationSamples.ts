@@ -424,6 +424,7 @@ async function runGenerate(filterSlug: string | null): Promise<boolean> {
         hd: insights.humanDesign,
         vedic: insights.vedic,
         jungian: insights.jungian,
+        nowUtc: new Date(),
       });
       console.log(formatAuditReport(result.audit));
       const record: SampleAuditResult = {
