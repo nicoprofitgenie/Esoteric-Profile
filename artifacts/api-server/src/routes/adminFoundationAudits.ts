@@ -1,5 +1,14 @@
 import { Router, type IRouter } from "express";
-import { desc, eq, and, gte, lte, sql, type SQL } from "drizzle-orm";
+import {
+  desc,
+  eq,
+  and,
+  gte,
+  lte,
+  isNotNull,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 
 import {
   db,
@@ -106,6 +115,11 @@ interface AuditListItem {
   /** Top-level error string set by foundationService when a generation
    *  threw — distinct from per-section gate `reasons`. */
   error: string | null;
+  /** ISO-8601 timestamp of the last operator digest that included this row,
+   *  or null if the row has never been included in a sent digest. Operators
+   *  use this to tell apart "fresh, never reported" from "already in
+   *  someone's inbox" so they can avoid double-acting on the same failure. */
+  digestNotifiedAt: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -173,6 +187,12 @@ router.get(
     // `parseIsoTimestamp` for the rationale.
     const updatedAfter = parseIsoTimestamp(req.query.updatedAfter);
     const updatedBefore = parseIsoTimestamp(req.query.updatedBefore);
+    // `notified` lets the operator slice the list by digest-watermark
+    // state: `true` → only rows that have already been emailed in a
+    // digest; `false` → only rows that have never been emailed (or have
+    // been re-failed since the last email — those re-qualify the row,
+    // see schema). Anything else is treated as "no filter".
+    const notifiedFilter = parseBool(req.query.notified);
 
     const conditions: SQL[] = [];
     if (statusFilter) {
@@ -201,6 +221,22 @@ router.get(
         sql`(${foundationReadingsTable.status} = 'error' OR (${foundationReadingsTable.auditReport} ->> 'passed') = 'false')`,
       );
     }
+    if (notifiedFilter === true) {
+      // "Already emailed" — has a non-null watermark AND it's not stale
+      // (stale = row was regenerated after the digest landed, in which
+      // case the digest treats it as fresh again — mirror that here).
+      conditions.push(isNotNull(foundationReadingsTable.digestNotifiedAt));
+      conditions.push(
+        sql`${foundationReadingsTable.digestNotifiedAt} >= ${foundationReadingsTable.updatedAt}`,
+      );
+    } else if (notifiedFilter === false) {
+      // "Never emailed in current state" — null watermark OR the row was
+      // regenerated after the last digest landed, so it would re-qualify
+      // for the next send.
+      conditions.push(
+        sql`(${foundationReadingsTable.digestNotifiedAt} IS NULL OR ${foundationReadingsTable.digestNotifiedAt} < ${foundationReadingsTable.updatedAt})`,
+      );
+    }
 
     const whereClause =
       conditions.length === 0
@@ -209,26 +245,41 @@ router.get(
           ? conditions[0]
           : and(...conditions);
 
-    const rows = await db
-      .select({
-        id: foundationReadingsTable.id,
-        clerkUserId: foundationReadingsTable.clerkUserId,
-        chartHash: foundationReadingsTable.chartHash,
-        status: foundationReadingsTable.status,
-        wordCount: foundationReadingsTable.wordCount,
-        model: foundationReadingsTable.model,
-        retried: foundationReadingsTable.retried,
-        attemptCount: foundationReadingsTable.attemptCount,
-        auditReport: foundationReadingsTable.auditReport,
-        error: foundationReadingsTable.error,
-        updatedAt: foundationReadingsTable.updatedAt,
-        createdAt: foundationReadingsTable.createdAt,
-      })
-      .from(foundationReadingsTable)
-      .where(whereClause)
-      .orderBy(desc(foundationReadingsTable.updatedAt))
-      .limit(limit)
-      .offset(offset);
+    // Run the page-of-rows SELECT and a COUNT(*) over the same WHERE
+    // clause in parallel so the operator triage UI can render
+    // "Showing 1–50 of N" without a second round-trip. Both queries see
+    // the same snapshot in practice (Postgres default isolation +
+    // sub-millisecond skew between them), so the count and the page can
+    // disagree by a row or two only if a generation lands in the gap —
+    // an acceptable trade for a single user-perceived round trip.
+    const [rows, countResult] = await Promise.all([
+      db
+        .select({
+          id: foundationReadingsTable.id,
+          clerkUserId: foundationReadingsTable.clerkUserId,
+          chartHash: foundationReadingsTable.chartHash,
+          status: foundationReadingsTable.status,
+          wordCount: foundationReadingsTable.wordCount,
+          model: foundationReadingsTable.model,
+          retried: foundationReadingsTable.retried,
+          attemptCount: foundationReadingsTable.attemptCount,
+          auditReport: foundationReadingsTable.auditReport,
+          error: foundationReadingsTable.error,
+          digestNotifiedAt: foundationReadingsTable.digestNotifiedAt,
+          updatedAt: foundationReadingsTable.updatedAt,
+          createdAt: foundationReadingsTable.createdAt,
+        })
+        .from(foundationReadingsTable)
+        .where(whereClause)
+        .orderBy(desc(foundationReadingsTable.updatedAt))
+        .limit(limit)
+        .offset(offset),
+      db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(foundationReadingsTable)
+        .where(whereClause),
+    ]);
+    const total = countResult[0]?.total ?? 0;
 
     const items: AuditListItem[] = rows.map((row) => {
       const summary = summariseAudit(row.auditReport);
@@ -256,6 +307,9 @@ router.get(
         advisoriesCount: summary.advisoriesCount,
         reasonsCount: summary.reasonsCount,
         error: row.error,
+        digestNotifiedAt: row.digestNotifiedAt
+          ? row.digestNotifiedAt.toISOString()
+          : null,
         updatedAt: row.updatedAt.toISOString(),
         createdAt: row.createdAt.toISOString(),
       };
@@ -267,6 +321,7 @@ router.get(
         limit,
         offset,
         returned: items.length,
+        total,
       },
     });
   },
@@ -426,6 +481,7 @@ router.get(
         attemptCount: foundationReadingsTable.attemptCount,
         auditReport: foundationReadingsTable.auditReport,
         lastQuarterRef: foundationReadingsTable.lastQuarterRef,
+        digestNotifiedAt: foundationReadingsTable.digestNotifiedAt,
         updatedAt: foundationReadingsTable.updatedAt,
         createdAt: foundationReadingsTable.createdAt,
       })
@@ -459,6 +515,9 @@ router.get(
       retried: row.retried,
       attemptCount: row.attemptCount,
       lastQuarterRef: row.lastQuarterRef,
+      digestNotifiedAt: row.digestNotifiedAt
+        ? row.digestNotifiedAt.toISOString()
+        : null,
       updatedAt: row.updatedAt.toISOString(),
       createdAt: row.createdAt.toISOString(),
       // Full audit report — passed, totalWordCount, reasons[], advisories[],

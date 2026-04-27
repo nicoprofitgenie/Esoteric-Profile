@@ -60,6 +60,11 @@ export interface AuditListItem {
   advisoriesCount: number;
   reasonsCount: number;
   error: string | null;
+  /** ISO-8601 timestamp of the last operator digest that included this row,
+   *  or null if it has never been emailed in a digest. Surfaced in the
+   *  triage page so on-call can tell apart "fresh, never reported" from
+   *  "already in someone's inbox" without grepping mail logs. */
+  digestNotifiedAt: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -70,6 +75,12 @@ export interface AuditListResponse {
     limit: number;
     offset: number;
     returned: number;
+    /** Total number of rows that match the active filters across the whole
+     *  table — used by the page to render "Showing 1–50 of N". May differ
+     *  from `items.length` by a row or two if a generation lands between
+     *  the COUNT and the SELECT (acceptable in exchange for one round-trip
+     *  rather than two). */
+    total: number;
   };
 }
 
@@ -84,12 +95,27 @@ export interface AuditDetailResponse {
   retried: boolean;
   attemptCount: number;
   lastQuarterRef: string | null;
+  /** ISO-8601 timestamp of the last operator digest that included this row,
+   *  or null if it has never been emailed. Same semantics as the list
+   *  endpoint. */
+  digestNotifiedAt: string | null;
   updatedAt: string;
   createdAt: string;
   auditReport: FoundationAuditReport | null;
 }
 
 export type AuditStatusFilter = "all" | "ready" | "generating" | "error";
+
+/**
+ * Triage filter for the digest watermark.
+ *   - "all"          → don't filter on watermark state.
+ *   - "notified"     → only rows already included in a sent digest in their
+ *                      current state (watermark non-null AND >= updatedAt).
+ *   - "not_notified" → only rows that would still qualify for the next
+ *                      digest (watermark null OR strictly less than
+ *                      updatedAt — see schema for re-failure semantics).
+ */
+export type AuditNotifiedFilter = "all" | "notified" | "not_notified";
 
 export interface AuditListParams {
   status: AuditStatusFilter;
@@ -110,6 +136,9 @@ export interface AuditListParams {
    *  "no upper bound". Maps to the API's `?updatedBefore=` query param,
    *  which builds an inclusive `<=` SQL condition. */
   updatedBefore: string | null;
+  /** Slice the list by digest-notification state. "all" omits the filter;
+   *  "notified" / "not_notified" map to the API's `?notified=true|false`. */
+  notifiedFilter: AuditNotifiedFilter;
   limit: number;
   offset: number;
 }
@@ -142,6 +171,8 @@ function buildListUrl(params: AuditListParams): string {
   if (params.updatedBefore && params.updatedBefore.length > 0) {
     qs.set("updatedBefore", params.updatedBefore);
   }
+  if (params.notifiedFilter === "notified") qs.set("notified", "true");
+  else if (params.notifiedFilter === "not_notified") qs.set("notified", "false");
   return `/api/admin/foundation-audits?${qs.toString()}`;
 }
 
@@ -158,6 +189,70 @@ export async function fetchAuditDetail(
 ): Promise<AuditDetailResponse> {
   return customFetch<AuditDetailResponse>(
     `/api/admin/foundation-audits/${encodeURIComponent(id)}`,
+    { responseType: "json" },
+  );
+}
+
+export interface AuditHistoryItem {
+  id: string;
+  status: string;
+  wordCount: number;
+  model: string | null;
+  retried: boolean;
+  attemptCount: number;
+  passed: boolean | null;
+  forbiddenHitsCount: number;
+  uncitedSectionsCount: number;
+  advisoriesCount: number;
+  reasonsCount: number;
+  error: string | null;
+  createdAt: string;
+  /** Full audit report for this attempt — same shape as the detail endpoint.
+   *  Included on every history row so the operator can compare attempts
+   *  against each other inline (e.g. "this forbidden phrase started showing
+   *  up after the model swap") without fetching detail-by-detail. Null for
+   *  attempts where the generation threw before the audit could run. */
+  auditReport: FoundationAuditReport | null;
+}
+
+export interface AuditHistoryResponse {
+  clerkUserId: string;
+  chartHash: string;
+  items: AuditHistoryItem[];
+  paging: {
+    limit: number;
+    offset: number;
+    returned: number;
+  };
+  /** Aggregate stats across the FILTERED slice (capped at 200 rows by the
+   *  API). Lets the operator see "8 of last 50 failed" at a glance without
+   *  walking the items array. */
+  summary: {
+    total: number;
+    failed: number;
+    retried: number;
+  };
+}
+
+/**
+ * Per-profile history of every Foundation generation for a single
+ * `(clerkUserId, chartHash)` pair, newest first. Backed by
+ * `/api/admin/foundation-audits/history` — both filters are required by
+ * the API (the index only covers this shape).
+ */
+export async function fetchAuditHistory(args: {
+  clerkUserId: string;
+  chartHash: string;
+  limit?: number;
+  offset?: number;
+}): Promise<AuditHistoryResponse> {
+  const qs = new URLSearchParams();
+  qs.set("clerkUserId", args.clerkUserId);
+  qs.set("chartHash", args.chartHash);
+  if (typeof args.limit === "number") qs.set("limit", String(args.limit));
+  if (typeof args.offset === "number") qs.set("offset", String(args.offset));
+  return customFetch<AuditHistoryResponse>(
+    `/api/admin/foundation-audits/history?${qs.toString()}`,
     { responseType: "json" },
   );
 }
