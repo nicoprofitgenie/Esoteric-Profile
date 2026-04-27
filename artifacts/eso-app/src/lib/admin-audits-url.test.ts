@@ -9,14 +9,8 @@ import {
 
 describe("admin-audits URL filter encoding", () => {
   it("returns the page defaults for an empty search string", () => {
-    expect(parseFiltersFromSearch("")).toEqual({
-      filters: DEFAULT_ADMIN_AUDIT_FILTERS,
-      ignored: [],
-    });
-    expect(parseFiltersFromSearch("?")).toEqual({
-      filters: DEFAULT_ADMIN_AUDIT_FILTERS,
-      ignored: [],
-    });
+    expect(parseFiltersFromSearch("")).toEqual(DEFAULT_ADMIN_AUDIT_FILTERS);
+    expect(parseFiltersFromSearch("?")).toEqual(DEFAULT_ADMIN_AUDIT_FILTERS);
   });
 
   it("emits an empty search string for the default filter set", () => {
@@ -24,48 +18,25 @@ describe("admin-audits URL filter encoding", () => {
   });
 
   it("parses each known filter from the URL", () => {
-    const { filters, ignored } = parseFiltersFromSearch(
+    const parsed = parseFiltersFromSearch(
       "?status=error&failedOnly=true&retried=true&clerkUserId=user_abc&offset=100",
     );
-    expect(filters).toEqual({
+    expect(parsed).toEqual({
       statusFilter: "error",
       failedOnly: true,
       retriedOnly: true,
       clerkUserId: "user_abc",
       updatedAfter: "",
       updatedBefore: "",
-      notifiedFilter: "all",
       offset: 100,
     });
-    expect(ignored).toEqual([]);
-  });
-
-  it("parses notified=true|false and round-trips through the encoder", () => {
-    expect(parseFiltersFromSearch("?notified=true").filters.notifiedFilter).toBe(
-      "notified",
-    );
-    expect(
-      parseFiltersFromSearch("?notified=false").filters.notifiedFilter,
-    ).toBe("not_notified");
-    expect(
-      buildSearchFromFilters({
-        ...DEFAULT_ADMIN_AUDIT_FILTERS,
-        notifiedFilter: "notified",
-      }),
-    ).toBe("notified=true");
-    expect(
-      buildSearchFromFilters({
-        ...DEFAULT_ADMIN_AUDIT_FILTERS,
-        notifiedFilter: "not_notified",
-      }),
-    ).toBe("notified=false");
   });
 
   it("trims whitespace from the clerkUserId so a stray newline doesn't kill the result set", () => {
-    const { filters } = parseFiltersFromSearch(
+    const parsed = parseFiltersFromSearch(
       "?clerkUserId=" + encodeURIComponent("  user_xyz  "),
     );
-    expect(filters.clerkUserId).toBe("user_xyz");
+    expect(parsed.clerkUserId).toBe("user_xyz");
   });
 
   it.each([
@@ -78,26 +49,26 @@ describe("admin-audits URL filter encoding", () => {
   ])(
     "falls back to 'all' for unrecognised status values (%s -> %s)",
     (raw, expected) => {
-      const { filters } = parseFiltersFromSearch(`status=${raw}`);
-      expect(filters.statusFilter).toBe(expected);
+      const parsed = parseFiltersFromSearch(`status=${raw}`);
+      expect(parsed.statusFilter).toBe(expected);
     },
   );
 
   it("clamps a negative or non-numeric offset to 0", () => {
-    expect(parseFiltersFromSearch("offset=-50").filters.offset).toBe(0);
-    expect(parseFiltersFromSearch("offset=abc").filters.offset).toBe(0);
-    expect(parseFiltersFromSearch("offset=12.7").filters.offset).toBe(12);
+    expect(parseFiltersFromSearch("offset=-50").offset).toBe(0);
+    expect(parseFiltersFromSearch("offset=abc").offset).toBe(0);
+    expect(parseFiltersFromSearch("offset=12.7").offset).toBe(12);
   });
 
   it("parses ISO timestamps for updatedAfter / updatedBefore and normalises them", () => {
-    const { filters } = parseFiltersFromSearch(
+    const parsed = parseFiltersFromSearch(
       "?updatedAfter=" +
         encodeURIComponent("2026-04-25T12:00:00.000Z") +
         "&updatedBefore=" +
         encodeURIComponent("2026-04-26T12:00:00.000Z"),
     );
-    expect(filters.updatedAfter).toBe("2026-04-25T12:00:00.000Z");
-    expect(filters.updatedBefore).toBe("2026-04-26T12:00:00.000Z");
+    expect(parsed.updatedAfter).toBe("2026-04-25T12:00:00.000Z");
+    expect(parsed.updatedBefore).toBe("2026-04-26T12:00:00.000Z");
   });
 
   it.each([
@@ -110,10 +81,10 @@ describe("admin-audits URL filter encoding", () => {
       // Without normalisation, sharing a link would mutate the search
       // string on first parse; with normalisation, the round-trip is
       // stable.
-      const { filters } = parseFiltersFromSearch(
+      const parsed = parseFiltersFromSearch(
         "?updatedAfter=" + encodeURIComponent(raw),
       );
-      expect(filters.updatedAfter).toBe(expected);
+      expect(parsed.updatedAfter).toBe(expected);
     },
   );
 
@@ -134,10 +105,10 @@ describe("admin-audits URL filter encoding", () => {
   ])(
     "treats non-ISO updatedAfter (%s) as 'no bound' rather than throwing",
     (_label, raw) => {
-      const { filters } = parseFiltersFromSearch(
+      const parsed = parseFiltersFromSearch(
         "?updatedAfter=" + encodeURIComponent(raw),
       );
-      expect(filters.updatedAfter).toBe("");
+      expect(parsed.updatedAfter).toBe("");
     },
   );
 
@@ -149,11 +120,10 @@ describe("admin-audits URL filter encoding", () => {
       clerkUserId: "user_pinned_123",
       updatedAfter: "2026-04-25T00:00:00.000Z",
       updatedBefore: "2026-04-26T00:00:00.000Z",
-      notifiedFilter: "not_notified",
       offset: 200,
     };
     const search = buildSearchFromFilters(filters);
-    expect(parseFiltersFromSearch(search)).toEqual({ filters, ignored: [] });
+    expect(parseFiltersFromSearch(search)).toEqual(filters);
   });
 
   it("omits default values from the encoded URL so shareable links stay short", () => {
@@ -164,7 +134,7 @@ describe("admin-audits URL filter encoding", () => {
     });
     // Order matters: URLSearchParams preserves insertion order, which the
     // encoder uses (status, failedOnly, retried, clerkUserId,
-    // updatedAfter, updatedBefore, notified, offset).
+    // updatedAfter, updatedBefore, offset).
     expect(search).toBe("retried=true&clerkUserId=user_abc");
   });
 
@@ -180,79 +150,5 @@ describe("admin-audits URL filter encoding", () => {
         "&updatedBefore=" +
         encodeURIComponent("2026-04-26T00:00:00.000Z"),
     );
-  });
-
-  describe("ignored filter reporting", () => {
-    it("flags a malformed updatedAfter as ignored without throwing", () => {
-      const result = parseFiltersFromSearch(
-        "?updatedAfter=" + encodeURIComponent("04/25/2026"),
-      );
-      expect(result.filters.updatedAfter).toBe("");
-      expect(result.ignored).toEqual(["updatedAfter"]);
-    });
-
-    it("flags a malformed updatedBefore as ignored without throwing", () => {
-      const result = parseFiltersFromSearch(
-        "?updatedBefore=" + encodeURIComponent("not-a-date"),
-      );
-      expect(result.filters.updatedBefore).toBe("");
-      expect(result.ignored).toEqual(["updatedBefore"]);
-    });
-
-    it("reports BOTH bounds when both are malformed", () => {
-      const result = parseFiltersFromSearch(
-        "?updatedAfter=" +
-          encodeURIComponent("nope") +
-          "&updatedBefore=" +
-          encodeURIComponent("also-nope"),
-      );
-      expect(result.ignored).toEqual(["updatedAfter", "updatedBefore"]);
-    });
-
-    it("flags an unrecognised status value", () => {
-      const result = parseFiltersFromSearch("?status=sideways");
-      expect(result.filters.statusFilter).toBe("all");
-      expect(result.ignored).toEqual(["status"]);
-    });
-
-    it("flags a non-numeric offset", () => {
-      const result = parseFiltersFromSearch("?offset=abc");
-      expect(result.filters.offset).toBe(0);
-      expect(result.ignored).toEqual(["offset"]);
-    });
-
-    it("flags an unrecognised notified value", () => {
-      const result = parseFiltersFromSearch("?notified=maybe");
-      expect(result.filters.notifiedFilter).toBe("all");
-      expect(result.ignored).toEqual(["notified"]);
-    });
-
-    it("does NOT flag an empty value (likely a stripped param, not a typo)", () => {
-      // Stripped query-string fragments end up as `?status=` etc; treating
-      // those as operator mistakes would be noisy. We only flag values that
-      // were present-but-unrecognised.
-      const result = parseFiltersFromSearch("?status=&offset=&notified=");
-      expect(result.ignored).toEqual([]);
-    });
-
-    it("treats whitespace-only updatedAfter as no-bound (not ignored)", () => {
-      // Whitespace is the same shape as "stripped param" — silent fallback
-      // is the kinder behaviour here. The flag is reserved for values
-      // operators would actually want to know about.
-      const result = parseFiltersFromSearch(
-        "?updatedAfter=" + encodeURIComponent("   "),
-      );
-      expect(result.filters.updatedAfter).toBe("");
-      expect(result.ignored).toEqual([]);
-    });
-
-    it("does NOT flag valid filters", () => {
-      const result = parseFiltersFromSearch(
-        "?status=ready&offset=50&updatedAfter=" +
-          encodeURIComponent("2026-04-25T00:00:00.000Z") +
-          "&notified=true",
-      );
-      expect(result.ignored).toEqual([]);
-    });
   });
 });

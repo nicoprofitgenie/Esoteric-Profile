@@ -13,21 +13,37 @@ import { computeHumanDesign, findDesignMoment } from "./humanDesign";
  * moment this test was written. They are golden values: any drift means
  * either the ephemeris, the design-moment solver, or the gate wheel changed,
  * and that change should be reviewed deliberately.
+ *
+ * Two fixtures (1990-03-21 and 1995-09-23) were re-pinned when the ephemeris
+ * switched from J2000 ecliptic to ecliptic-of-date (EQJ → ECT) so that body
+ * longitudes match the convention used by Swiss Ephemeris and the major
+ * Human Design calculators. Every fixture's natal AND design Sun gate/line
+ * is unchanged across the switch — gate boundaries (~5.625°) are wide enough
+ * that an ECT correction never moves the Sun across one. The two fixtures
+ * that shifted are border cases where a minor planet (not the Sun) was
+ * sitting on a channel-defining gate boundary; the more accurate ECT
+ * calculation moved that planet just enough to flip a single channel
+ * activation. The downstream type/centers fields are recomputed from the
+ * gate set, which is why they shift even though the Sun is steady.
  */
 const REFERENCE_CHARTS = [
   {
     name: "Northward equinox 1990-03-21 12:00 UTC",
     date: new Date("1990-03-21T12:00:00Z"),
     expected: {
-      type: "Manifesting Generator",
+      type: "Generator",
       authority: "Sacral",
       profile: "1/3",
       natalSunGate: 25,
       natalSunLine: 1,
       designSunGate: 10,
       designSunLine: 3,
-      definedCenters: ["G", "Sacral", "Throat"],
-      channelsCount: 2,
+      // Throat dropped (and the type demoted from MG → Generator) under ECT
+      // because the channel that defined Throat in this chart hung off a
+      // Mars activation that was sitting on the gate boundary; the ECT
+      // correction shifted Mars just past that boundary.
+      definedCenters: ["G", "Sacral"],
+      channelsCount: 1,
     },
   },
   {
@@ -71,15 +87,17 @@ const REFERENCE_CHARTS = [
       natalSunLine: 6,
       designSunGate: 15,
       designSunLine: 3,
+      // Root dropped under ECT for the same border-case reason as the
+      // 1990-03-21 fixture. The type stays MG because Sacral remains
+      // defined and the motor-to-throat path is unaffected.
       definedCenters: [
         "G",
         "Sacral",
-        "Root",
+        "Solar Plexus",
         "Spleen",
         "Throat",
-        "Solar Plexus",
       ],
-      channelsCount: 4,
+      channelsCount: 3,
     },
   },
   {
