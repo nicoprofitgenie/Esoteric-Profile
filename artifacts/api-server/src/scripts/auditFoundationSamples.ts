@@ -565,6 +565,117 @@ interface SampleAuditResult {
   sections: Partial<FoundationSections>;
 }
 
+interface SummaryRow {
+  slug: string;
+  passed: boolean;
+  totalWordCount: number;
+  retried: boolean;
+  reasons: string[];
+  advisories: string[];
+}
+
+type GenerationOutcome =
+  | { kind: "ok"; record: SampleAuditResult; summary: SummaryRow }
+  | {
+      kind: "gateFail";
+      record: SampleAuditResult;
+      summary: SummaryRow;
+      message: string;
+    }
+  | { kind: "error"; summary: SummaryRow; message: string };
+
+async function generateForSpec(
+  spec: SampleProfileSpec,
+): Promise<GenerationOutcome> {
+  const profile = specToProfile(spec);
+  const insights = computeInsightsForProfile(profile);
+  try {
+    const result = await generateFoundationReading({
+      dailyName: profile.dailyName,
+      birthDate: profile.birthDate,
+      birthHasTime: profile.birthHasTime,
+      birthTime: profile.birthTime,
+      birthLocationName: profile.birthLocationName,
+      chart: insights.chart,
+      numerology: insights.numerology,
+      hd: insights.humanDesign,
+      vedic: insights.vedic,
+      jungian: insights.jungian,
+      nowUtc: new Date(),
+    });
+    const record: SampleAuditResult = {
+      slug: spec.slug,
+      description: spec.description,
+      birthDate: spec.birthDate,
+      birthHasTime: spec.birthHasTime,
+      generatedAt: new Date().toISOString(),
+      passed: true,
+      retried: result.retried,
+      audit: result.audit,
+      attempts: result.attempts,
+      sections: result.sections,
+    };
+    return {
+      kind: "ok",
+      record,
+      summary: {
+        slug: spec.slug,
+        passed: result.audit.passed,
+        totalWordCount: result.audit.totalWordCount,
+        retried: result.retried,
+        reasons: result.audit.reasons,
+        advisories: result.audit.advisories,
+      },
+    };
+  } catch (err) {
+    if (err instanceof FoundationQualityGateError) {
+      // For quality-gate failures we have the full audit + attempt trail
+      // available on the typed error — persist everything so the failure can
+      // be reviewed offline with the same fidelity as a passing sample.
+      const lastAttempt = err.attempts[err.attempts.length - 1];
+      const finalSections = lastAttempt ? lastAttempt.sections : {};
+      const record: SampleAuditResult = {
+        slug: spec.slug,
+        description: spec.description,
+        birthDate: spec.birthDate,
+        birthHasTime: spec.birthHasTime,
+        generatedAt: new Date().toISOString(),
+        passed: false,
+        retried: err.retried,
+        audit: err.audit,
+        attempts: err.attempts,
+        sections: finalSections,
+      };
+      return {
+        kind: "gateFail",
+        record,
+        message: err.message,
+        summary: {
+          slug: spec.slug,
+          passed: false,
+          totalWordCount: err.wordCount,
+          retried: err.retried,
+          reasons: err.audit.reasons,
+          advisories: err.audit.advisories,
+        },
+      };
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      kind: "error",
+      message,
+      summary: {
+        slug: spec.slug,
+        passed: false,
+        totalWordCount: 0,
+        retried: false,
+        reasons: [message],
+        advisories: [],
+      },
+    };
+  }
+}
+
 async function runGenerate(filterSlug: string | null): Promise<boolean> {
   const outDir = resolve(process.cwd(), ".audit");
   await mkdir(outDir, { recursive: true });
@@ -580,106 +691,60 @@ async function runGenerate(filterSlug: string | null): Promise<boolean> {
     return false;
   }
 
-  const summary: Array<{
-    slug: string;
-    passed: boolean;
-    totalWordCount: number;
-    retried: boolean;
-    reasons: string[];
-    advisories: string[];
-  }> = [];
+  // Run all profile generations concurrently. Each generation is a single
+  // Anthropic call that takes 3–5 minutes and they share no state, so
+  // serializing them only burns wall-clock time. `Promise.all` preserves
+  // the input order, so we render console output and write files in the
+  // original slug order below — keeping the script's stdout diff-stable
+  // for human review even though the underlying calls finish out of order.
+  console.log(
+    `\nGenerating ${targets.length} sample profile${targets.length === 1 ? "" : "s"} in parallel: ${targets.map((p) => p.slug).join(", ")}`,
+  );
+  const outcomes = await Promise.all(targets.map((spec) => generateForSpec(spec)));
 
+  const summary: SummaryRow[] = [];
   let allPassed = true;
 
-  for (const spec of targets) {
+  for (let i = 0; i < targets.length; i++) {
+    const spec = targets[i]!;
+    const outcome = outcomes[i]!;
     console.log(`\n=== ${spec.slug} — ${spec.description}`);
-    const profile = specToProfile(spec);
-    const insights = computeInsightsForProfile(profile);
-    try {
-      const result = await generateFoundationReading({
-        dailyName: profile.dailyName,
-        birthDate: profile.birthDate,
-        birthHasTime: profile.birthHasTime,
-        birthTime: profile.birthTime,
-        birthLocationName: profile.birthLocationName,
-        chart: insights.chart,
-        numerology: insights.numerology,
-        hd: insights.humanDesign,
-        vedic: insights.vedic,
-        jungian: insights.jungian,
-        nowUtc: new Date(),
-      });
-      console.log(formatAuditReport(result.audit));
-      const record: SampleAuditResult = {
+    if (outcome.kind === "ok") {
+      console.log(formatAuditReport(outcome.record.audit));
+      const path = resolve(outDir, `${spec.slug}.json`);
+      await writeFile(path, JSON.stringify(outcome.record, null, 2));
+      console.log(`  → wrote ${path}`);
+      if (!outcome.record.audit.passed) allPassed = false;
+    } else if (outcome.kind === "gateFail") {
+      allPassed = false;
+      console.error(formatAuditReport(outcome.record.audit));
+      console.error(`  GENERATION FAILED: ${outcome.message}`);
+      const path = resolve(outDir, `${spec.slug}.json`);
+      await writeFile(path, JSON.stringify(outcome.record, null, 2));
+      console.error(`  → wrote ${path}`);
+    } else {
+      allPassed = false;
+      console.error(`  GENERATION FAILED: ${outcome.message}`);
+      // Persist a stub record for transport-level failures (e.g. an
+      // Anthropic SDK request timeout) so reviewers see a clearly-marked
+      // gap in the per-sample audit instead of a silently-missing file.
+      // Shape diverges from `SampleAuditResult` because we have no audit
+      // report to record — `transportError` is the signal that this run
+      // never reached the quality-gate stage.
+      const errorRecord = {
         slug: spec.slug,
         description: spec.description,
         birthDate: spec.birthDate,
         birthHasTime: spec.birthHasTime,
         generatedAt: new Date().toISOString(),
-        passed: true,
-        retried: result.retried,
-        audit: result.audit,
-        attempts: result.attempts,
-        sections: result.sections,
+        passed: false,
+        transportError: outcome.message,
       };
       const path = resolve(outDir, `${spec.slug}.json`);
-      await writeFile(path, JSON.stringify(record, null, 2));
-      console.log(`  → wrote ${path}`);
-      summary.push({
-        slug: spec.slug,
-        passed: result.audit.passed,
-        totalWordCount: result.audit.totalWordCount,
-        retried: result.retried,
-        reasons: result.audit.reasons,
-        advisories: result.audit.advisories,
-      });
-      if (!result.audit.passed) allPassed = false;
-    } catch (err) {
-      allPassed = false;
-      // For quality-gate failures we have the full audit + attempt trail
-      // available on the typed error — persist everything so the failure can
-      // be reviewed offline with the same fidelity as a passing sample.
-      if (err instanceof FoundationQualityGateError) {
-        const lastAttempt = err.attempts[err.attempts.length - 1];
-        const finalSections = lastAttempt ? lastAttempt.sections : {};
-        console.error(formatAuditReport(err.audit));
-        console.error(`  GENERATION FAILED: ${err.message}`);
-        const record: SampleAuditResult = {
-          slug: spec.slug,
-          description: spec.description,
-          birthDate: spec.birthDate,
-          birthHasTime: spec.birthHasTime,
-          generatedAt: new Date().toISOString(),
-          passed: false,
-          retried: err.retried,
-          audit: err.audit,
-          attempts: err.attempts,
-          sections: finalSections,
-        };
-        const path = resolve(outDir, `${spec.slug}.json`);
-        await writeFile(path, JSON.stringify(record, null, 2));
-        console.error(`  → wrote ${path}`);
-        summary.push({
-          slug: spec.slug,
-          passed: false,
-          totalWordCount: err.wordCount,
-          retried: err.retried,
-          reasons: err.audit.reasons,
-          advisories: err.audit.advisories,
-        });
-      } else {
-        const message = err instanceof Error ? err.message : String(err);
-        console.error(`  GENERATION FAILED: ${message}`);
-        summary.push({
-          slug: spec.slug,
-          passed: false,
-          totalWordCount: 0,
-          retried: false,
-          reasons: [message],
-          advisories: [],
-        });
-      }
+      await writeFile(path, JSON.stringify(errorRecord, null, 2));
+      console.error(`  → wrote ${path}`);
     }
+    summary.push(outcome.summary);
   }
 
   const summaryPath = resolve(outDir, "summary.json");

@@ -2,25 +2,29 @@
   {
     "slug": "alex-nyc",
     "passed": true,
-    "totalWordCount": 6337,
+    "totalWordCount": 5912,
     "retried": false,
     "reasons": [],
     "advisories": []
   },
   {
     "slug": "iris-london-untimed",
-    "passed": true,
-    "totalWordCount": 5593,
+    "passed": false,
+    "totalWordCount": 0,
     "retried": false,
-    "reasons": [],
+    "reasons": [
+      "Request timed out."
+    ],
     "advisories": []
   },
   {
     "slug": "kenji-tokyo",
-    "passed": true,
-    "totalWordCount": 6261,
-    "retried": false,
-    "reasons": [],
+    "passed": false,
+    "totalWordCount": 6747,
+    "retried": true,
+    "reasons": [
+      "Reading is 6747 words; PRD caps at 6500. Tighten by removing repeated framings between sections — keep all citations."
+    ],
     "advisories": []
   }
 ]
