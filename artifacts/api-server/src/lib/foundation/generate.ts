@@ -8,6 +8,7 @@ import {
   buildFoundationRetryPrompt,
   buildQuarterlyRefreshPrompt,
   type FoundationPromptInputs,
+  type FoundationPreviousSections,
   type FoundationSectionKey,
 } from "./prompt";
 import {
@@ -253,18 +254,47 @@ export async function generateFoundationReading(
     );
     // Tool-use eliminates the JSON-parse failure class entirely (the API
     // returns the model's tool input as an already-parsed object), so the
-    // only retry shape we need is the real audit-failure one: send the
-    // audit reasons plus per-section word counts so the model can
-    // trim/expand surgically rather than rewriting from scratch.
-    const previousSectionWordCounts = Object.fromEntries(
+    // only retry shape we need is the real audit-failure one. Send the
+    // audit reasons plus the verbatim text of the previous attempt's
+    // sections. The retry prompt inlines every section that ALREADY
+    // PASSES every audit check (length within ±35%, no forbidden phrases,
+    // at least one citation) under a "VERBATIM SECTIONS" block and
+    // instructs the model to copy them through byte-for-byte. Sections
+    // that failed ANY check (length, forbidden, citation) are flagged
+    // for rewrite with explicit guidance. This stops the model from
+    // over-editing sections it wasn't asked to touch — e.g. trimming a
+    // 700w bigThree to 427w just because a different section over-ran.
+    const sectionsWithForbidden = new Set<FoundationSectionKey>(
+      audit.forbiddenHits.map((h) => h.sectionKey),
+    );
+    const previousSectionsForRetry = Object.fromEntries(
       audit.sectionAudits
         .filter((s) => s.present)
-        .map((s) => [s.key, s.wordCount]),
-    ) as Partial<Record<FoundationSectionKey, number>>;
+        .map((s) => {
+          // A section is verbatim-eligible iff it cleared every audit
+          // gate: length within ±35% (`withinTolerance`), at least one
+          // citation (`cited`), and no forbidden phrase (not present in
+          // `audit.forbiddenHits`). Anything that failed any gate must
+          // be REWRITTEN — copying it through verbatim would either
+          // re-introduce the failure or silently leave it in place.
+          const verbatimEligible =
+            s.withinTolerance &&
+            s.cited &&
+            !sectionsWithForbidden.has(s.key);
+          return [
+            s.key,
+            {
+              text: sections[s.key] ?? "",
+              wordCount: s.wordCount,
+              verbatimEligible,
+            },
+          ];
+        }),
+    ) as FoundationPreviousSections;
     const retryPrompt = buildFoundationRetryPrompt(
       inputs,
       audit.reasons,
-      previousSectionWordCounts,
+      previousSectionsForRetry,
     );
     sections = await callAnthropicWithTool(
       FOUNDATION_SYSTEM_PROMPT,

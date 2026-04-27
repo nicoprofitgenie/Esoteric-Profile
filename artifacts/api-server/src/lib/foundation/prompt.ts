@@ -309,13 +309,28 @@ export function buildFoundationUserPrompt(
 Now write the nine-section Foundation Reading by calling the \`emit_foundation_reading\` tool described in the system instructions. Reference exact placements from the data above. Address the reader as ${args.dailyName}.`;
 }
 
-/** Per-section word counts from the previous attempt — used by the retry
- *  prompt to give the model a surgical, section-by-section diff so it can
- *  trim or expand the right places instead of rewriting from scratch and
- *  over-correcting (e.g. trimming a 7,000-word draft all the way down to
- *  4,000 words). */
-export type FoundationSectionWordCounts = Partial<
-  Record<FoundationSectionKey, number>
+/** Per-section information from the previous attempt that the retry prompt
+ *  needs in order to:
+ *    - inline sections the audit already accepted as VERBATIM (eligibility
+ *      is decided by the caller against the audit, not re-derived here, so
+ *      a section that's length-OK but had a forbidden phrase or no
+ *      citations is correctly excluded from verbatim copy-through), and
+ *    - tell the model whether the sections it does need to rewrite were
+ *      OVER or UNDER target so it can act surgically. */
+export interface FoundationRetrySectionInfo {
+  /** Verbatim text the previous attempt produced for this section. */
+  text: string;
+  /** Word count the audit recorded for this section. */
+  wordCount: number;
+  /** True iff the audit accepted this section across ALL gates: length
+   *  within ±35%, no forbidden phrases, and at least one citation. The
+   *  caller (generate.ts) computes this from the audit report; the prompt
+   *  builder simply trusts the flag. */
+  verbatimEligible: boolean;
+}
+
+export type FoundationPreviousSections = Partial<
+  Record<FoundationSectionKey, FoundationRetrySectionInfo>
 >;
 
 const SECTION_TARGETS_FOR_RETRY: Record<FoundationSectionKey, number> = {
@@ -330,52 +345,108 @@ const SECTION_TARGETS_FOR_RETRY: Record<FoundationSectionKey, number> = {
   practiceSet: 500,
 };
 
-function buildPerSectionTrimGuidance(
-  prev: FoundationSectionWordCounts | undefined,
+/** "Length is roughly on target" threshold used only to pick the right
+ *  REWRITE direction copy ("trimming to ~X" vs. "expanding to ~X" vs.
+ *  "addressing the issues above without changing the length much").
+ *  Verbatim eligibility is not decided here — see `verbatimEligible`. */
+const RETRY_LENGTH_TIGHT_PCT = 15;
+
+interface RetryDirective {
+  key: FoundationSectionKey;
+  text: string;
+  wordCount: number;
+  target: number;
+  pct: number;
+  action: "verbatim" | "trim" | "expand" | "rewrite-content";
+}
+
+function classifyPreviousSections(
+  prev: FoundationPreviousSections,
+): RetryDirective[] {
+  const out: RetryDirective[] = [];
+  for (const key of FOUNDATION_SECTION_KEYS) {
+    const info = prev[key];
+    if (!info || !info.text.trim()) continue;
+    const target = SECTION_TARGETS_FOR_RETRY[key];
+    const diff = info.wordCount - target;
+    const pct = Math.round((diff / target) * 100);
+    let action: RetryDirective["action"];
+    if (info.verbatimEligible) {
+      action = "verbatim";
+    } else if (pct > RETRY_LENGTH_TIGHT_PCT) {
+      action = "trim";
+    } else if (pct < -RETRY_LENGTH_TIGHT_PCT) {
+      action = "expand";
+    } else {
+      // Length is roughly on target but the audit flagged this section for
+      // a content reason (forbidden phrase or no citation). The retry
+      // prompt's `reasons` list already explains what; this directive
+      // just tells the model to rewrite the content while keeping the
+      // length close to where it was.
+      action = "rewrite-content";
+    }
+    out.push({ key, text: info.text, wordCount: info.wordCount, target, pct, action });
+  }
+  return out;
+}
+
+function buildPerSectionRetrySpec(
+  prev: FoundationPreviousSections | undefined,
 ): string {
   if (!prev) return "";
-  const lines: string[] = [];
-  for (const key of FOUNDATION_SECTION_KEYS) {
-    const count = prev[key];
-    if (typeof count !== "number") continue;
-    const target = SECTION_TARGETS_FOR_RETRY[key];
-    const diff = count - target;
-    const pct = Math.round((diff / target) * 100);
-    const direction =
-      Math.abs(pct) <= 15
-        ? "OK — keep at roughly this length"
-        : pct > 0
-          ? `OVER target by ${pct}% — trim to ~${target} words`
-          : `UNDER target by ${Math.abs(pct)}% — expand to ~${target} words`;
-    lines.push(`- ${key}: previous ${count}w (target ~${target}). ${direction}.`);
+  const directives = classifyPreviousSections(prev);
+  if (directives.length === 0) return "";
+
+  const diffLines = directives.map((d) => {
+    if (d.action === "verbatim") {
+      return `- ${d.key}: previous ${d.wordCount}w (target ~${d.target}). OK — COPY VERBATIM from the VERBATIM SECTIONS block below into the ${d.key} JSON field. Do not rewrite, paraphrase, trim, expand, or re-order it.`;
+    }
+    if (d.action === "trim") {
+      return `- ${d.key}: previous ${d.wordCount}w (target ~${d.target}). OVER target by ${d.pct}% — REWRITE this section, trimming to ~${d.target} words while keeping every citation.`;
+    }
+    if (d.action === "expand") {
+      return `- ${d.key}: previous ${d.wordCount}w (target ~${d.target}). UNDER target by ${Math.abs(d.pct)}% — REWRITE this section, expanding to ~${d.target} words with additional citation-grounded depth (no filler).`;
+    }
+    return `- ${d.key}: previous ${d.wordCount}w (target ~${d.target}). Length is on target, but the audit flagged this section for a content reason listed above (forbidden phrase or missing citation). REWRITE this section to fix that issue, keeping the length close to ~${d.target} words.`;
+  });
+
+  const verbatimDirectives = directives.filter((d) => d.action === "verbatim");
+  let verbatimBlock = "";
+  if (verbatimDirectives.length > 0) {
+    const blocks = verbatimDirectives.map(
+      (d) =>
+        `### ${d.key} (${d.wordCount}w — copy this text verbatim into the "${d.key}" JSON value)\n${d.text}`,
+    );
+    verbatimBlock = `\nVERBATIM SECTIONS — these sections from your previous attempt already pass every audit check (length, forbidden-phrase scan, and citation density). Copy each one byte-for-byte into the matching JSON key in your output. Do not paraphrase, edit, summarise, change spacing, or "improve" them. The only transformation allowed is JSON string-escaping per the JSON discipline rules below (escaping literal " and newlines).\n\n${blocks.join("\n\n")}\n\n(End of verbatim sections.)\n`;
   }
-  if (lines.length === 0) return "";
-  return `\nPER-SECTION WORD COUNT DIFF (your previous attempt vs. the per-section targets — adjust each section as marked rather than rewriting the whole reading from scratch; do NOT collapse a 700-word section to 400 just because the total was over):\n${lines.join("\n")}\n`;
+
+  return `\nPER-SECTION DIRECTIVES (your previous attempt vs. the per-section targets — act on each section as marked, do NOT rewrite the whole reading from scratch):\n${diffLines.join("\n")}\n${verbatimBlock}`;
 }
 
 export function buildFoundationRetryPrompt(
   args: FoundationPromptInputs,
   reasons: string[],
-  previousSectionWordCounts?: FoundationSectionWordCounts,
+  previousSections?: FoundationPreviousSections,
 ): string {
   const data = buildDataBlock(args);
   const noTimeNote = !args.birthHasTime
     ? `
 - Birth time is unknown for this person, which removes Rising sign and house placements. Compensate by going DEEPER into Sun, Moon, the planetary placements you do have, the numerological core, the Human Design type/profile, the Antahkarana faculties, and the shadow material. Do not let the missing data shorten the reading — write to the full 5,000–6,500 word target.`
     : "";
-  const perSection = buildPerSectionTrimGuidance(previousSectionWordCounts);
+  const perSection = buildPerSectionRetrySpec(previousSections);
   return `${data}
 
 Your previous attempt FAILED the voice quality gate for the following reasons:
 ${reasons.map((r) => `- ${r}`).join("\n")}
 ${perSection}
-Rewrite the entire nine-section reading. This time:
-- Remove every forbidden phrase listed in the system instructions.
+Produce the corrected nine-section reading as a single JSON object. This time:
+- For every section marked OK above, COPY the verbatim text from the VERBATIM SECTIONS block into the matching JSON key, unchanged. Do not rewrite OK sections; the audit already accepted them and any rewrite risks pushing them out of tolerance.
+- For every section marked REWRITE (whether the issue was OVER target, UNDER target, or a content failure such as a forbidden phrase or missing citation), write a fresh version that hits the per-section target word count and addresses every reason listed above.
+- Remove every forbidden phrase listed in the system instructions from any section you rewrite.
 - Ensure every substantive claim cites a specific placement, number, gate, or center from the data above.
-- Keep the warm-but-direct, grounded literary voice.
-- Respect the per-section word counts above. If a section was OK, keep it at roughly the same length and same density of citations; do not slash it. Make your edits where the diff actually flagged a problem.${noTimeNote}
+- Keep the warm-but-direct, grounded literary voice.${noTimeNote}
 
-Return the corrected reading by calling the \`emit_foundation_reading\` tool — one string per section, all nine keys present.`;
+Return the corrected reading by calling the \`emit_foundation_reading\` tool — one string per section, all nine keys present. For sections marked OK, the value must be the verbatim text from the VERBATIM SECTIONS block above, byte-for-byte.`;
 }
 
 export function buildQuarterlyRefreshPrompt(
