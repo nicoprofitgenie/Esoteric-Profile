@@ -48,7 +48,12 @@ import {
 } from "../lib/foundation/audit";
 import { computeInsightsForProfile } from "../lib/insights";
 import { computeChartHash } from "../lib/chartHash";
-import { FOUNDATION_SECTION_KEYS } from "../lib/foundation/prompt";
+import {
+  FOUNDATION_SECTION_KEYS,
+  buildFoundationRetryPrompt,
+  type FoundationPromptInputs,
+  type FoundationPreviousSections,
+} from "../lib/foundation/prompt";
 
 interface SampleProfileSpec {
   slug: string;
@@ -304,6 +309,247 @@ function runSelfTest(): boolean {
   return allPassed;
 }
 
+// ---------- retry prompt self-test --------------------------------------- //
+
+/**
+ * Build a deterministic `FoundationPromptInputs` from one of the sample
+ * profiles. The retry-prompt assertions only care about the per-section
+ * directives block and the verbatim block; we just need a valid inputs
+ * object so `buildFoundationRetryPrompt` can render its data preamble.
+ */
+function buildRetryPromptInputs(): FoundationPromptInputs {
+  const spec = SAMPLE_PROFILES[0]!;
+  const profile = specToProfile(spec);
+  const insights = computeInsightsForProfile(profile);
+  return {
+    dailyName: profile.dailyName,
+    birthDate: profile.birthDate,
+    birthHasTime: profile.birthHasTime,
+    birthTime: profile.birthTime,
+    birthLocationName: profile.birthLocationName,
+    chart: insights.chart,
+    numerology: insights.numerology,
+    hd: insights.humanDesign,
+    vedic: insights.vedic,
+    jungian: insights.jungian,
+    // Pinned so the data block is fully deterministic across runs.
+    nowUtc: new Date("2026-01-15T00:00:00Z"),
+  };
+}
+
+interface RetryCheck {
+  name: string;
+  ok: boolean;
+  detail?: string;
+}
+
+function assertContains(
+  prompt: string,
+  needle: string,
+  name: string,
+): RetryCheck {
+  const ok = prompt.includes(needle);
+  return ok
+    ? { name, ok }
+    : { name, ok, detail: `expected prompt to contain ${JSON.stringify(needle)}` };
+}
+
+function assertNotContains(
+  prompt: string,
+  needle: string,
+  name: string,
+): RetryCheck {
+  const ok = !prompt.includes(needle);
+  return ok
+    ? { name, ok }
+    : { name, ok, detail: `expected prompt NOT to contain ${JSON.stringify(needle)}` };
+}
+
+function assertMatches(
+  prompt: string,
+  regex: RegExp,
+  name: string,
+): RetryCheck {
+  const ok = regex.test(prompt);
+  return ok
+    ? { name, ok }
+    : { name, ok, detail: `expected prompt to match ${regex}` };
+}
+
+/**
+ * Pin the behavior of `buildFoundationRetryPrompt` /
+ * `buildPerSectionRetrySpec`:
+ *   - audit-accepted ("verbatimEligible") sections appear under VERBATIM
+ *     SECTIONS with their text byte-for-byte intact and a "COPY VERBATIM"
+ *     directive
+ *   - sections more than +15% over target produce a "trimming to ~target"
+ *     REWRITE directive
+ *   - sections more than -15% under target produce an "expanding to ~target"
+ *     REWRITE directive
+ *   - sections at exactly the ±15% boundary fall into "rewrite-content"
+ *     (length-on-target) — this pins the threshold so a refactor flipping
+ *     `>` to `>=` would fail the test
+ *   - missing sections do not appear anywhere in the per-section spec
+ */
+function runRetryPromptSelfTest(): boolean {
+  const args = buildRetryPromptInputs();
+  const verbatimText =
+    "VERBATIM_BIG_THREE_BODY_MARKER Sun at 12.4 degrees Scorpio in the 4th house anchors the Moon at 8 degrees Cancer.";
+  const previousSections: FoundationPreviousSections = {
+    // OK — within ±15% of 700; audit accepted; expect verbatim.
+    bigThree: {
+      text: verbatimText,
+      wordCount: 700,
+      verbatimEligible: true,
+    },
+    // OVER — 900w vs. 750 target = +20%; not verbatim eligible; expect trim.
+    numerologicalCore: {
+      text: "previous numerologicalCore body — should be rewritten not copied",
+      wordCount: 900,
+      verbatimEligible: false,
+    },
+    // UNDER — 600w vs. 750 target = -20%; not verbatim eligible; expect expand.
+    humanDesignOS: {
+      text: "previous humanDesignOS body — should be rewritten not copied",
+      wordCount: 600,
+      verbatimEligible: false,
+    },
+    // Boundary OVER — 690w vs. 600 = exactly +15%; not verbatim eligible.
+    // Pins the strict `>` 15 threshold: must be rewrite-content, not trim.
+    convergenceMap: {
+      text: "previous convergenceMap body — boundary case",
+      wordCount: 690,
+      verbatimEligible: false,
+    },
+    // Boundary UNDER — 425w vs. 500 = exactly -15%; not verbatim eligible.
+    // Pins the strict `<` -15 threshold: must be rewrite-content, not expand.
+    practiceSet: {
+      text: "previous practiceSet body — boundary case",
+      wordCount: 425,
+      verbatimEligible: false,
+    },
+    // innerInstrument intentionally omitted — the missing-section assertion
+    // verifies it does not show up in either block.
+  };
+  const reasons = ["test reason: voice gate failure"];
+  const prompt = buildFoundationRetryPrompt(args, reasons, previousSections);
+
+  const verbatimBlockMatch = prompt.match(
+    /VERBATIM SECTIONS — [\s\S]*?\(End of verbatim sections\.\)/,
+  );
+  const verbatimBlock = verbatimBlockMatch ? verbatimBlockMatch[0] : "";
+
+  const checks: RetryCheck[] = [
+    // 1. OK section appears under VERBATIM SECTIONS with text intact.
+    assertContains(prompt, "VERBATIM SECTIONS", "VERBATIM SECTIONS block present"),
+    assertContains(
+      prompt,
+      `### bigThree (700w — copy this text verbatim into the "bigThree" JSON value)`,
+      "bigThree appears under VERBATIM SECTIONS with header",
+    ),
+    assertContains(
+      prompt,
+      verbatimText,
+      "bigThree verbatim text appears byte-for-byte intact",
+    ),
+    assertContains(
+      prompt,
+      `- bigThree: previous 700w (target ~700). OK — COPY VERBATIM`,
+      "bigThree directive line marks it OK / COPY VERBATIM",
+    ),
+
+    // 2. OVER section produces trimming directive citing target.
+    assertContains(
+      prompt,
+      "REWRITE this section, trimming to ~750 words",
+      "numerologicalCore (OVER) gets 'trimming to ~750 words' directive",
+    ),
+    assertMatches(
+      prompt,
+      /- numerologicalCore: previous 900w \(target ~750\)\. OVER target by 20%/,
+      "numerologicalCore directive cites previous wc, target, and +20% pct",
+    ),
+
+    // 3. UNDER section produces expanding directive citing target.
+    assertContains(
+      prompt,
+      "REWRITE this section, expanding to ~750 words",
+      "humanDesignOS (UNDER) gets 'expanding to ~750 words' directive",
+    ),
+    assertMatches(
+      prompt,
+      /- humanDesignOS: previous 600w \(target ~750\)\. UNDER target by 20%/,
+      "humanDesignOS directive cites previous wc, target, and 20% under pct",
+    ),
+
+    // 4. Boundary cases pin the strict ±15% threshold.
+    assertMatches(
+      prompt,
+      /- convergenceMap: previous 690w \(target ~600\)\. Length is on target/,
+      "convergenceMap at exactly +15% falls into rewrite-content (not trim)",
+    ),
+    assertNotContains(
+      prompt,
+      "trimming to ~600 words",
+      "convergenceMap at +15% must NOT be marked trim",
+    ),
+    assertMatches(
+      prompt,
+      /- practiceSet: previous 425w \(target ~500\)\. Length is on target/,
+      "practiceSet at exactly -15% falls into rewrite-content (not expand)",
+    ),
+    assertNotContains(
+      prompt,
+      "expanding to ~500 words",
+      "practiceSet at -15% must NOT be marked expand",
+    ),
+
+    // 5. OVER / UNDER sections must NOT leak into the verbatim block.
+    {
+      name: "OVER section absent from VERBATIM SECTIONS block",
+      ok: !verbatimBlock.includes("numerologicalCore"),
+      detail: "verbatim block must not list non-eligible sections",
+    },
+    {
+      name: "UNDER section absent from VERBATIM SECTIONS block",
+      ok: !verbatimBlock.includes("humanDesignOS"),
+      detail: "verbatim block must not list non-eligible sections",
+    },
+
+    // 6. Missing section must not appear in verbatim block or directives.
+    {
+      name: "missing innerInstrument absent from VERBATIM SECTIONS block",
+      ok: !verbatimBlock.includes("innerInstrument"),
+    },
+    assertNotContains(
+      prompt,
+      "- innerInstrument:",
+      "missing innerInstrument absent from per-section directive lines",
+    ),
+  ];
+
+  let allPassed = true;
+  for (const c of checks) {
+    if (c.ok) {
+      console.log(`  ok    ${c.name}`);
+    } else {
+      allPassed = false;
+      console.error(
+        `  FAIL  ${c.name}${c.detail ? ` — ${c.detail}` : ""}`,
+      );
+    }
+  }
+  if (allPassed) {
+    console.log("\nFoundation retry-prompt self-test passed.");
+  } else {
+    console.error("\nFoundation retry-prompt self-test FAILED.");
+    console.error("\n--- Rendered retry prompt for debugging ---\n");
+    console.error(prompt);
+    console.error("\n--- end ---\n");
+  }
+  return allPassed;
+}
+
 // ---------- generate mode ------------------------------------------------ //
 
 interface SampleAuditResult {
@@ -459,8 +705,9 @@ async function main(): Promise<void> {
       : null;
 
   if (selfTest) {
-    const ok = runSelfTest();
-    process.exit(ok ? 0 : 1);
+    const auditOk = runSelfTest();
+    const retryOk = runRetryPromptSelfTest();
+    process.exit(auditOk && retryOk ? 0 : 1);
   }
 
   const ok = await runGenerate(filterSlug);
