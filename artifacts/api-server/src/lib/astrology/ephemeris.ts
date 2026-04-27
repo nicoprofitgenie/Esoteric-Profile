@@ -1,5 +1,4 @@
 import {
-  Ecliptic,
   Body as AstroBody,
   GeoMoonState,
   GeoVector,
@@ -34,8 +33,13 @@ export interface BodyState {
 
 function geocentricEclipticLongitude(body: AstroBody, date: Date): number {
   const vec = GeoVector(body, date, /* aberration */ true);
-  const ecl = Ecliptic(vec);
-  return ((ecl.elon % 360) + 360) % 360;
+  // Rotate from EQJ (J2000 mean equator/equinox) → ECT (true ecliptic of
+  // date) so longitudes match Swiss Ephemeris and astro.com tropical
+  // calculators rather than the J2000-pinned ecliptic.
+  const rot = Rotation_EQJ_ECT(vec.t);
+  const ecl = RotateVector(rot, vec);
+  let lon = Math.atan2(ecl.y, ecl.x) * (180 / Math.PI);
+  return ((lon % 360) + 360) % 360;
 }
 
 /**

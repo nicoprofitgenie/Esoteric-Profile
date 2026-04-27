@@ -1,4 +1,10 @@
-import { HelioVector, Body as AstroBody } from "astronomy-engine";
+import {
+  HelioVector,
+  Body as AstroBody,
+  RotateVector,
+  Rotation_EQJ_ECT,
+  Vector,
+} from "astronomy-engine";
 
 const J2000_JD = 2451545.0;
 const CHIRON_ELEMENTS = {
@@ -75,28 +81,32 @@ function chironHelioEclipticCartesian(date: Date): {
   return { x: X, y: Y, z: Z };
 }
 
-function earthHelioEclipticCartesian(date: Date): {
-  x: number;
-  y: number;
-  z: number;
-} {
-  const v = HelioVector(AstroBody.Earth, date);
+export function chironGeocentricEclipticLongitude(date: Date): number {
+  // Chiron's heliocentric position from mean orbital elements is referenced
+  // to the J2000 mean ecliptic. Rotate it back to EQJ (J2000 mean equator)
+  // so it lives in the same frame as astronomy-engine's HelioVector output.
+  const cEcl = chironHelioEclipticCartesian(date);
   const eps = OBLIQUITY_J2000_DEG * DEG;
   const cosEps = Math.cos(eps);
   const sinEps = Math.sin(eps);
-  return {
-    x: v.x,
-    y: v.y * cosEps + v.z * sinEps,
-    z: -v.y * sinEps + v.z * cosEps,
-  };
-}
+  const cEqjX = cEcl.x;
+  const cEqjY = cEcl.y * cosEps - cEcl.z * sinEps;
+  const cEqjZ = cEcl.y * sinEps + cEcl.z * cosEps;
 
-export function chironGeocentricEclipticLongitude(date: Date): number {
-  const c = chironHelioEclipticCartesian(date);
-  const e = earthHelioEclipticCartesian(date);
-  const dx = c.x - e.x;
-  const dy = c.y - e.y;
-  let lon = Math.atan2(dy, dx) / DEG;
+  // Earth heliocentric in EQJ.
+  const earth = HelioVector(AstroBody.Earth, date);
+
+  // Geocentric Chiron in EQJ, then rotate EQJ → ECT (true ecliptic of date)
+  // so the longitude matches the rest of the bodies' tropical-of-date frame.
+  const geoEqj = new Vector(
+    cEqjX - earth.x,
+    cEqjY - earth.y,
+    cEqjZ - earth.z,
+    earth.t,
+  );
+  const rot = Rotation_EQJ_ECT(earth.t);
+  const geoEct = RotateVector(rot, geoEqj);
+  let lon = Math.atan2(geoEct.y, geoEct.x) / DEG;
   lon = ((lon % 360) + 360) % 360;
   return lon;
 }

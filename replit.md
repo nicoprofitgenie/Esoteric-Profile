@@ -25,5 +25,6 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
 - `pnpm --filter @workspace/api-server run dev` — run API server locally
 - `pnpm --filter @workspace/api-server run test` — run only the api-server unit tests (Vitest)
+- `pnpm --filter @workspace/api-server run prune-audit-history` — prune `foundation_audit_history` rows that fall outside `AUDIT_HISTORY_KEEP_PER_CHART` (default 20) and `AUDIT_HISTORY_FAILURE_RETENTION_DAYS` (default 90)
 
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.

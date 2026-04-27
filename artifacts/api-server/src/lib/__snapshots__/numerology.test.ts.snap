@@ -1,0 +1,204 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`computeNumerology reference snapshots > matches recorded snapshot — Aurora Vance — 2000-01-08 (life-path 11) 1`] = `
+{
+  "birthNumber": 8,
+  "compoundDay": 8,
+  "expression": 39,
+  "expressionReduced": 3,
+  "fourEightWarning": {
+    "active": true,
+    "sources": [
+      "Birth number 8",
+      "Compound day 8",
+    ],
+  },
+  "lifePath": 11,
+  "lifePathReduced": 2,
+  "monthTriad": "1-5-7",
+  "personalYear": 8,
+  "personality": 18,
+  "personalityReduced": 9,
+  "scholarReadings": {
+    "birthNumber": [
+      {
+        "keyLine": "The karmic worker. Heavy responsibilities; acclaim and reversal arrive in equal measure.",
+        "scholar": "Cheiro",
+      },
+      {
+        "keyLine": "Saturn's other face. Karma made visible — you cannot evade your own pattern.",
+        "scholar": "Sepharial",
+      },
+      {
+        "keyLine": "Paired scales — every gain is weighed; karmic correction always arrives.",
+        "scholar": "Kozminsky",
+      },
+    ],
+    "expression": [
+      {
+        "keyLine": "The disciplined climber. Hardworking, ambitious, drawn to authority and structure.",
+        "scholar": "Cheiro",
+      },
+      {
+        "keyLine": "Jupiterian expansion. Optimism that requires structure or it leaks.",
+        "scholar": "Sepharial",
+      },
+      {
+        "keyLine": "Triple-ringed — three strands of effort braid into recognition.",
+        "scholar": "Kozminsky",
+      },
+    ],
+    "lifePath": [
+      {
+        "keyLine": "The reflective companion. Sensitive, attuned to others, easily destabilized by harsh environments. Compound 11: Hidden danger — public misunderstanding; rely on private counsel.",
+        "scholar": "Cheiro",
+      },
+      {
+        "keyLine": "Lunar mirror. Receptivity is not weakness; you read what others broadcast without intending to.",
+        "scholar": "Sepharial",
+      },
+      {
+        "keyLine": "Veiled — the hidden helper; quiet diplomacy moves what force cannot.",
+        "scholar": "Kozminsky",
+      },
+    ],
+  },
+  "soulUrge": 21,
+  "soulUrgeReduced": 3,
+}
+`;
+
+exports[`computeNumerology reference snapshots > matches recorded snapshot — Marcus Leonidas — 2003-08-09 (life-path 22) 1`] = `
+{
+  "birthNumber": 9,
+  "compoundDay": 9,
+  "expression": 48,
+  "expressionReduced": 3,
+  "fourEightWarning": {
+    "active": true,
+    "sources": [
+      "Life Path 4",
+    ],
+  },
+  "lifePath": 22,
+  "lifePathReduced": 4,
+  "monthTriad": "2-4-8",
+  "personalYear": 7,
+  "personality": 27,
+  "personalityReduced": 9,
+  "scholarReadings": {
+    "birthNumber": [
+      {
+        "keyLine": "The fighter and finisher. Mars-coloured; battles won by stamina, not speed.",
+        "scholar": "Cheiro",
+      },
+      {
+        "keyLine": "Martian completion. Endings as your specialty; cycles close cleanly under your hand.",
+        "scholar": "Sepharial",
+      },
+      {
+        "keyLine": "Sword-bearer — endings, judgments, and the closing of doors are your craft.",
+        "scholar": "Kozminsky",
+      },
+    ],
+    "expression": [
+      {
+        "keyLine": "The disciplined climber. Hardworking, ambitious, drawn to authority and structure.",
+        "scholar": "Cheiro",
+      },
+      {
+        "keyLine": "Jupiterian expansion. Optimism that requires structure or it leaks.",
+        "scholar": "Sepharial",
+      },
+      {
+        "keyLine": "Triple-ringed — three strands of effort braid into recognition.",
+        "scholar": "Kozminsky",
+      },
+    ],
+    "lifePath": [
+      {
+        "keyLine": "The contrarian builder. Sees from the opposing angle; foundations laid against resistance. Compound 22: Caution — submerged tendencies must be governed; brilliance with a shadow.",
+        "scholar": "Cheiro",
+      },
+      {
+        "keyLine": "Saturnine slowness. Limit teaches you; what is built under 4 endures.",
+        "scholar": "Sepharial",
+      },
+      {
+        "keyLine": "Squared in stone — structures only you can see weight you down or hold you up.",
+        "scholar": "Kozminsky",
+      },
+    ],
+  },
+  "soulUrge": 21,
+  "soulUrgeReduced": 3,
+}
+`;
+
+exports[`computeNumerology reference snapshots > matches recorded snapshot — Seraphina Quill — 1988-12-22 (life-path 33) 1`] = `
+{
+  "birthNumber": 4,
+  "compoundDay": 22,
+  "expression": 45,
+  "expressionReduced": 9,
+  "fourEightWarning": {
+    "active": true,
+    "sources": [
+      "Birth number 4",
+      "Compound day 22",
+    ],
+  },
+  "lifePath": 33,
+  "lifePathReduced": 6,
+  "monthTriad": "3-6-9",
+  "personalYear": 6,
+  "personality": 30,
+  "personalityReduced": 3,
+  "scholarReadings": {
+    "birthNumber": [
+      {
+        "keyLine": "The contrarian builder. Sees from the opposing angle; foundations laid against resistance.",
+        "scholar": "Cheiro",
+      },
+      {
+        "keyLine": "Saturnine slowness. Limit teaches you; what is built under 4 endures.",
+        "scholar": "Sepharial",
+      },
+      {
+        "keyLine": "Squared in stone — structures only you can see weight you down or hold you up.",
+        "scholar": "Kozminsky",
+      },
+    ],
+    "expression": [
+      {
+        "keyLine": "The fighter and finisher. Mars-coloured; battles won by stamina, not speed.",
+        "scholar": "Cheiro",
+      },
+      {
+        "keyLine": "Martian completion. Endings as your specialty; cycles close cleanly under your hand.",
+        "scholar": "Sepharial",
+      },
+      {
+        "keyLine": "Sword-bearer — endings, judgments, and the closing of doors are your craft.",
+        "scholar": "Kozminsky",
+      },
+    ],
+    "lifePath": [
+      {
+        "keyLine": "The harmonizer. Magnetic to others; aesthetics and family carry unusual weight. Compound 33: Pure compound 6 — Venusian; magnetic to people but vulnerable to flattery.",
+        "scholar": "Cheiro",
+      },
+      {
+        "keyLine": "Venusian magnetism. Beauty, partnership, and quiet possession are themes.",
+        "scholar": "Sepharial",
+      },
+      {
+        "keyLine": "Heart-set — love is the first principle; everything else is downstream.",
+        "scholar": "Kozminsky",
+      },
+    ],
+  },
+  "soulUrge": 15,
+  "soulUrgeReduced": 6,
+}
+`;

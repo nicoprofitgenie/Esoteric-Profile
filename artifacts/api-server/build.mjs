@@ -17,7 +17,7 @@ async function discoverScriptEntries() {
   try {
     const files = await readdir(scriptsDir);
     return files
-      .filter((f) => f.endsWith(".ts"))
+      .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
       .map((f) => path.join(scriptsDir, f));
   } catch {
     return [];

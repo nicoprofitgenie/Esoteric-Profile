@@ -1,0 +1,213 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`computeJungian reference snapshots > matches recorded snapshot — 1985-07-04 14:15 São Paulo (full chart, southern hemisphere) 1`] = `
+{
+  "integrationLines": [
+    "Sit one wave longer before deciding anything that matters.",
+  ],
+  "namedShadows": [
+    {
+      "citation": "Sun at 12.7° Cancer in the 3rd house",
+      "name": "Contra-Sun",
+      "prompt": "Where this week have you treated capricorn qualities as beneath you?",
+      "theme": "The Capricorn shadow: the hardened authority that will not be soft in public.",
+    },
+    {
+      "citation": "Pluto at 1.9° Scorpio in the 7th house",
+      "name": "Pluto / 12th-house",
+      "prompt": "Where do you arrange the room so this power never has to declare itself?",
+      "theme": "Pluto in Scorpio: a buried power-pattern that runs your generation; yours runs through Scorpio's domain.",
+    },
+    {
+      "citation": "Saturn at 21.8° Scorpio in the 7th house",
+      "name": "Saturn complex",
+      "prompt": "Where today did you treat 'not yet good enough' as if it were factual?",
+      "theme": "The internalised authority lives in Scorpio in the 7th house (ruled by Pluto). What you cannot do is what you have been measuring yourself against.",
+    },
+    {
+      "citation": "Moon at 11.1° Aquarius in the 10th house",
+      "name": "Moon-anima",
+      "prompt": "Where do you ask another person to hold the Aquarius-quality you have not yet given yourself?",
+      "theme": "The inner relational self speaks in the dialect of Aquarius. The partner you keep meeting is wearing this signature, projected outward until you take it back.",
+    },
+    {
+      "citation": "Chiron at 5.6° Scorpio in the 7th house",
+      "name": "Chiron wound",
+      "prompt": "Where this week did the old Scorpio ache flicker — and what would treating it as material instead of wound look like?",
+      "theme": "The Scorpio wound that re-opens in the same shape. It is not a flaw to be cured; it is the apprenticeship that makes you the teacher of it for others.",
+    },
+  ],
+  "shadowSeeds": [
+    {
+      "prompt": "Notice once today when mental pressure to answer questions that aren't yours. What would honesty look like instead?",
+      "source": "Open Head center",
+      "theme": "Mental pressure to answer questions that aren't yours",
+    },
+    {
+      "prompt": "Notice once today when pretending to be certain when you are still tasting the question. What would honesty look like instead?",
+      "source": "Open Ajna center",
+      "theme": "Pretending to be certain when you are still tasting the question",
+    },
+    {
+      "prompt": "Notice once today when proving worth instead of resting in it. What would honesty look like instead?",
+      "source": "Open Ego center",
+      "theme": "Proving worth instead of resting in it",
+    },
+    {
+      "prompt": "Notice once today when avoiding emotional truth to stay 'fine'. What would honesty look like instead?",
+      "source": "Open Solar Plexus center",
+      "theme": "Avoiding emotional truth to stay 'fine'",
+    },
+  ],
+}
+`;
+
+exports[`computeJungian reference snapshots > matches recorded snapshot — 1990-03-21 07:30 Tokyo (full chart, northern hemisphere) 1`] = `
+{
+  "integrationLines": [
+    "Speak only when invited or when the body says yes. Notice the difference.",
+    "Sit one wave longer before deciding anything that matters.",
+  ],
+  "namedShadows": [
+    {
+      "citation": "Sun at 0.0° Aries in the 6th house",
+      "name": "Contra-Sun",
+      "prompt": "Where this week have you treated libra qualities as beneath you?",
+      "theme": "The Libra shadow: the cooperative self that compromises rather than initiates.",
+    },
+    {
+      "citation": "Pluto at 17.5° Scorpio in the 1st house",
+      "name": "Pluto / 12th-house",
+      "prompt": "Where do you arrange the room so this power never has to declare itself?",
+      "theme": "Pluto in Scorpio: a buried power-pattern that runs your generation; yours runs through Scorpio's domain.",
+    },
+    {
+      "citation": "Saturn at 23.7° Capricorn in the 3rd house",
+      "name": "Saturn complex",
+      "prompt": "Where today did you treat 'not yet good enough' as if it were factual?",
+      "theme": "The internalised authority lives in Capricorn in the 3rd house (ruled by Saturn). What you cannot do is what you have been measuring yourself against.",
+    },
+    {
+      "citation": "Moon at 15.2° Capricorn in the 3rd house",
+      "name": "Moon-anima",
+      "prompt": "Where do you ask another person to hold the Capricorn-quality you have not yet given yourself?",
+      "theme": "The inner relational self speaks in the dialect of Capricorn. The partner you keep meeting is wearing this signature, projected outward until you take it back.",
+    },
+    {
+      "citation": "Chiron at 13.8° Capricorn in the 3rd house",
+      "name": "Chiron wound",
+      "prompt": "Where this week did the old Capricorn ache flicker — and what would treating it as material instead of wound look like?",
+      "theme": "The Capricorn wound that re-opens in the same shape. It is not a flaw to be cured; it is the apprenticeship that makes you the teacher of it for others.",
+    },
+  ],
+  "shadowSeeds": [
+    {
+      "prompt": "Where in your week does the worth, attachment, jealousy pattern run you on autopilot?",
+      "source": "Venus square Pluto",
+      "theme": "Worth, attachment, jealousy",
+    },
+    {
+      "prompt": "Notice once today when mental pressure to answer questions that aren't yours. What would honesty look like instead?",
+      "source": "Open Head center",
+      "theme": "Mental pressure to answer questions that aren't yours",
+    },
+    {
+      "prompt": "Notice once today when pretending to be certain when you are still tasting the question. What would honesty look like instead?",
+      "source": "Open Ajna center",
+      "theme": "Pretending to be certain when you are still tasting the question",
+    },
+    {
+      "prompt": "Notice once today when speaking to be heard rather than from invitation. What would honesty look like instead?",
+      "source": "Open Throat center",
+      "theme": "Speaking to be heard rather than from invitation",
+    },
+    {
+      "prompt": "Notice once today when proving worth instead of resting in it. What would honesty look like instead?",
+      "source": "Open Ego center",
+      "theme": "Proving worth instead of resting in it",
+    },
+    {
+      "prompt": "Notice once today when holding onto what is no longer healthy. What would honesty look like instead?",
+      "source": "Open Spleen center",
+      "theme": "Holding onto what is no longer healthy",
+    },
+    {
+      "prompt": "Notice once today when avoiding emotional truth to stay 'fine'. What would honesty look like instead?",
+      "source": "Open Solar Plexus center",
+      "theme": "Avoiding emotional truth to stay 'fine'",
+    },
+    {
+      "prompt": "Notice once today when manufactured urgency. What would honesty look like instead?",
+      "source": "Open Root center",
+      "theme": "Manufactured urgency",
+    },
+  ],
+}
+`;
+
+exports[`computeJungian reference snapshots > matches recorded snapshot — 1995-09-23 no time New York (hasTime=false fallback) 1`] = `
+{
+  "integrationLines": [
+    "Choose one open center to track this week. Note where you compensate.",
+  ],
+  "namedShadows": [
+    {
+      "citation": "Sun at 0.2° Libra",
+      "name": "Contra-Sun",
+      "prompt": "Where this week have you treated aries qualities as beneath you?",
+      "theme": "The Aries shadow: the unilateral self that will act without consultation.",
+    },
+    {
+      "citation": "Pluto at 28.4° Scorpio",
+      "name": "Pluto / 12th-house",
+      "prompt": "Where do you arrange the room so this power never has to declare itself?",
+      "theme": "Pluto in Scorpio: a buried power-pattern that runs your generation; yours runs through Scorpio's domain.",
+    },
+    {
+      "citation": "Saturn at 20.6° Pisces",
+      "name": "Saturn complex",
+      "prompt": "Where today did you treat 'not yet good enough' as if it were factual?",
+      "theme": "The internalised authority lives in Pisces (ruled by Neptune). What you cannot do is what you have been measuring yourself against.",
+    },
+    {
+      "citation": "Moon at 17.3° Virgo",
+      "name": "Moon-anima",
+      "prompt": "Where do you ask another person to hold the Virgo-quality you have not yet given yourself?",
+      "theme": "The inner relational self speaks in the dialect of Virgo. The partner you keep meeting is wearing this signature, projected outward until you take it back.",
+    },
+    {
+      "citation": "Chiron at 14.3° Aquarius",
+      "name": "Chiron wound",
+      "prompt": "Where this week did the old Aquarius ache flicker — and what would treating it as material instead of wound look like?",
+      "theme": "The Aquarius wound that re-opens in the same shape. It is not a flaw to be cured; it is the apprenticeship that makes you the teacher of it for others.",
+    },
+  ],
+  "shadowSeeds": [
+    {
+      "prompt": "Where in your week does the inner safety vs. duty pattern run you on autopilot?",
+      "source": "Moon opposition Saturn",
+      "theme": "Inner safety vs. duty",
+    },
+    {
+      "prompt": "Notice once today when mental pressure to answer questions that aren't yours. What would honesty look like instead?",
+      "source": "Open Head center",
+      "theme": "Mental pressure to answer questions that aren't yours",
+    },
+    {
+      "prompt": "Notice once today when pretending to be certain when you are still tasting the question. What would honesty look like instead?",
+      "source": "Open Ajna center",
+      "theme": "Pretending to be certain when you are still tasting the question",
+    },
+    {
+      "prompt": "Notice once today when proving worth instead of resting in it. What would honesty look like instead?",
+      "source": "Open Ego center",
+      "theme": "Proving worth instead of resting in it",
+    },
+    {
+      "prompt": "Notice once today when manufactured urgency. What would honesty look like instead?",
+      "source": "Open Root center",
+      "theme": "Manufactured urgency",
+    },
+  ],
+}
+`;

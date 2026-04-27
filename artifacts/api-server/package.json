@@ -9,6 +9,7 @@
     "build:scripts": "node ./build.mjs --scripts-only",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "audit:foundation": "pnpm run build:scripts && node --enable-source-maps ./dist/scripts/auditFoundationSamples.mjs",
+    "prune-audit-history": "pnpm run build:scripts && node --enable-source-maps ./dist/scripts/pruneFoundationAuditHistory.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
