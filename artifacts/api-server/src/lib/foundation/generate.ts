@@ -198,7 +198,34 @@ export async function generateFoundationReading(
       { reasons: audit.reasons, parseError },
       "Foundation reading failed quality gate; retrying once with feedback",
     );
-    const retryPrompt = buildFoundationRetryPrompt(inputs, audit.reasons);
+    // Two retry shapes:
+    //  1. Parse-error case: the model returned malformed JSON, so we have
+    //     no real per-section data — every section is "missing" and total
+    //     is 0 words. Feeding the synthesized "expand sections" length
+    //     reason to the model would be actively misleading (it would write
+    //     a 7,000-word retry on top of an already-too-long first draft).
+    //     So we send a JSON-discipline-only retry with no length feedback.
+    //  2. Real audit failure: send the audit reasons plus per-section word
+    //     counts so the model can trim/expand surgically rather than
+    //     rewriting from scratch and over-correcting.
+    const isParseFailure = parseError !== null;
+    const retryReasons = isParseFailure
+      ? [
+          `Your previous response was not valid JSON (${parseError}). Output strict JSON only — see the JSON discipline rules below.`,
+        ]
+      : audit.reasons;
+    const previousSectionWordCounts = isParseFailure
+      ? undefined
+      : (Object.fromEntries(
+          audit.sectionAudits
+            .filter((s) => s.present)
+            .map((s) => [s.key, s.wordCount]),
+        ) as Partial<Record<FoundationSectionKey, number>>);
+    const retryPrompt = buildFoundationRetryPrompt(
+      inputs,
+      retryReasons,
+      previousSectionWordCounts,
+    );
     const retryText = await callAnthropic(
       FOUNDATION_SYSTEM_PROMPT,
       retryPrompt,

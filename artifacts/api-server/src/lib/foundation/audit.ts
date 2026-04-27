@@ -32,9 +32,13 @@ export const SECTION_WORD_TARGETS: Record<FoundationSectionKey, number> = {
 };
 
 /**
- * A section is treated as ADVISORY-out-of-band (warning, not gate failure)
- * when its word count is outside ±35% of its target. The total-word-count
- * envelope is the only length check that actually fails the gate.
+ * A section's word count must stay within ±35% of its target. Section
+ * over-runs (>+35%) are PROMOTED TO GATE FAILURES so the retry loop can
+ * trim them surgically — historically the convergenceMap, fourPillars-
+ * Strategy, forwardCalendar, and practiceSet sections have over-run the
+ * ~600-word brief by 30–60% and crowded the total budget. Section
+ * under-runs stay advisory-only because the FOUNDATION_MIN_WORDS total-
+ * floor check already covers a too-thin reading.
  */
 const SECTION_TOLERANCE = 0.35;
 
@@ -79,9 +83,11 @@ export interface SectionAudit {
 export interface FoundationAuditReport {
   /**
    * Hard-pass / hard-fail bit. Mirrors the existing voice gate semantics —
-   * fails on missing sections, forbidden phrases, uncited sections, OR a
-   * total word count outside the 5000–6500 envelope. Per-section length
-   * tolerance is advisory-only and does not flip this bit.
+   * fails on missing sections, forbidden phrases, uncited sections, a total
+   * word count outside the 5000–6500 envelope, OR any section whose word
+   * count over-runs its target by more than ±35% (per `SECTION_TOLERANCE`).
+   * Per-section UNDER-runs remain advisory-only because the
+   * FOUNDATION_MIN_WORDS total-floor check already covers a too-thin reading.
    */
   passed: boolean;
   totalWordCount: number;
@@ -207,10 +213,19 @@ export function auditFoundationSections(
   }
 
   for (const audit of sectionAudits) {
-    if (audit.present && !audit.withinTolerance) {
-      advisories.push(
-        `Section ${audit.key} is ${audit.wordCount} words; target is ~${audit.targetWordCount} (±${Math.round(SECTION_TOLERANCE * 100)}%).`,
+    if (!audit.present || audit.withinTolerance) continue;
+    const overrun = audit.wordCount > audit.targetWordCount;
+    const message = `Section ${audit.key} is ${audit.wordCount} words; target is ~${audit.targetWordCount} (±${Math.round(SECTION_TOLERANCE * 100)}%).`;
+    if (overrun) {
+      // Per-section over-runs are gate failures — see SECTION_TOLERANCE
+      // doc-comment. Pair the measurement with explicit trim guidance so
+      // the retry prompt can hand the model a single concrete instruction.
+      const cap = Math.ceil(audit.targetWordCount * (1 + SECTION_TOLERANCE));
+      reasons.push(
+        `${message} Trim ${audit.key} to at most ${cap} words (ideally close to the ~${audit.targetWordCount} target) without dropping any citations.`,
       );
+    } else {
+      advisories.push(message);
     }
   }
 

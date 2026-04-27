@@ -87,15 +87,15 @@ SECTION CONTENT BRIEFS (you must execute each):
 
 5. shadowProfile (~700 words) — Five named shadows in this order: Contra-Sun (sign opposite the natal Sun), Pluto / 12th-house (buried power), Saturn complex (internalised authority), Moon-anima (the inner relational self), Chiron wound (the apprenticeship). Use the citations and themes from the data block.
 
-6. convergenceMap (~600 words) — Where 3+ systems agree (highest signal — name them) and where systems appear to diverge (name which plane each is reading: outer vs inner, conscious vs unconscious, practical vs symbolic). This is the synthesis section; quote earlier sections.
+6. convergenceMap (~600 words; HARD CAP 700, do not exceed under any circumstance) — Where 3+ systems agree (highest signal — name them) and where systems appear to diverge (name which plane each is reading: outer vs inner, conscious vs unconscious, practical vs symbolic). This is the synthesis section; quote earlier sections. Stop once you have named the convergences and divergences — do not re-explain them. Three to four convergence/divergence beats is enough; a fifth is restating, not synthesising.
 
-7. fourPillarsStrategy (~600 words) — Daily Machine, Public Identity, Pipeline, Inner Work. Each pillar one paragraph, each cited to specific placements. These are the structural recommendations the rest of the app then operationalises.
+7. fourPillarsStrategy (~600 words; HARD CAP 700, do not exceed under any circumstance) — Daily Machine, Public Identity, Pipeline, Inner Work. EXACTLY four pillars, ONE paragraph each of roughly 150 words, each cited to specific placements. These are the structural recommendations the rest of the app then operationalises. Do NOT add a fifth pillar, sub-bullets, per-pillar preambles, or a closing synthesis paragraph; four lean paragraphs is the entire section.
 
 8. forwardCalendar (~550 words) — The next 90 days, anchored to the "Calendar context (current)" block in the data section below. Use that as-of date as "now"; do NOT use any other date. Name the harmonious months and key dates from the triad and personal year, the next compound harmonic windows, the next birth-date echo (use the explicit window endpoints in the calendar context), key transits to personal planets, the next Mercury retrograde window, the next eclipse if any. Be specific with month names and approximate dates, and every date you cite must fall on or after the as-of date — never reference past quarters as if they were upcoming.
 
-9. practiceSet (~500 words) — Five concrete practices selected for THIS profile. Each: a name, when to do it, and why (cite the placement / center / number it serves). No generic advice; everything must be derived from this chart. When you reference timing (daily / weekly / monthly), tie it to the current quarter named in the Calendar context block.
+9. practiceSet (~500 words; HARD CAP 600, do not exceed under any circumstance) — EXACTLY five concrete practices selected for THIS profile. Each: a name, when to do it, and why (cite the placement / center / number it serves). Each practice gets ONE short paragraph of roughly 100 words; do not pad with extra rationale, preamble, or closing reflection. No generic advice; everything must be derived from this chart. When you reference timing (daily / weekly / monthly), tie it to the current quarter named in the Calendar context block.
 
-LENGTH BUDGET: 5,000–6,500 words total across the nine sections. You will be measured.
+LENGTH BUDGET: 5,000–6,500 words total across the nine sections. You will be measured. The HARD CAPs on sections 6, 7, and 9 are non-negotiable — those three sections have historically over-run by 30–50% and crowded the budget. The other six sections should sit close to their ~target word counts; do not inflate them to compensate if you find sections 6/7/9 want to spill over. Cut the spill instead.
 
 CRITICAL: A single JSON object. No prose before or after. No code fences.
 
@@ -322,24 +322,71 @@ export function buildFoundationUserPrompt(
 Now write the nine-section Foundation Reading as JSON per the system instructions. Reference exact placements from the data above. Address the reader as ${args.dailyName}.`;
 }
 
+/** Per-section word counts from the previous attempt — used by the retry
+ *  prompt to give the model a surgical, section-by-section diff so it can
+ *  trim or expand the right places instead of rewriting from scratch and
+ *  over-correcting (e.g. trimming a 7,000-word draft all the way down to
+ *  4,000 words). */
+export type FoundationSectionWordCounts = Partial<
+  Record<FoundationSectionKey, number>
+>;
+
+const SECTION_TARGETS_FOR_RETRY: Record<FoundationSectionKey, number> = {
+  bigThree: 700,
+  numerologicalCore: 750,
+  humanDesignOS: 750,
+  innerInstrument: 600,
+  shadowProfile: 700,
+  convergenceMap: 600,
+  fourPillarsStrategy: 600,
+  forwardCalendar: 550,
+  practiceSet: 500,
+};
+
+function buildPerSectionTrimGuidance(
+  prev: FoundationSectionWordCounts | undefined,
+): string {
+  if (!prev) return "";
+  const lines: string[] = [];
+  for (const key of FOUNDATION_SECTION_KEYS) {
+    const count = prev[key];
+    if (typeof count !== "number") continue;
+    const target = SECTION_TARGETS_FOR_RETRY[key];
+    const diff = count - target;
+    const pct = Math.round((diff / target) * 100);
+    const direction =
+      Math.abs(pct) <= 15
+        ? "OK — keep at roughly this length"
+        : pct > 0
+          ? `OVER target by ${pct}% — trim to ~${target} words`
+          : `UNDER target by ${Math.abs(pct)}% — expand to ~${target} words`;
+    lines.push(`- ${key}: previous ${count}w (target ~${target}). ${direction}.`);
+  }
+  if (lines.length === 0) return "";
+  return `\nPER-SECTION WORD COUNT DIFF (your previous attempt vs. the per-section targets — adjust each section as marked rather than rewriting the whole reading from scratch; do NOT collapse a 700-word section to 400 just because the total was over):\n${lines.join("\n")}\n`;
+}
+
 export function buildFoundationRetryPrompt(
   args: FoundationPromptInputs,
   reasons: string[],
+  previousSectionWordCounts?: FoundationSectionWordCounts,
 ): string {
   const data = buildDataBlock(args);
   const noTimeNote = !args.birthHasTime
     ? `
 - Birth time is unknown for this person, which removes Rising sign and house placements. Compensate by going DEEPER into Sun, Moon, the planetary placements you do have, the numerological core, the Human Design type/profile, the Antahkarana faculties, and the shadow material. Do not let the missing data shorten the reading — write to the full 5,000–6,500 word target.`
     : "";
+  const perSection = buildPerSectionTrimGuidance(previousSectionWordCounts);
   return `${data}
 
 Your previous attempt FAILED the voice quality gate for the following reasons:
 ${reasons.map((r) => `- ${r}`).join("\n")}
-
+${perSection}
 Rewrite the entire nine-section reading. This time:
 - Remove every forbidden phrase listed in the system instructions.
 - Ensure every substantive claim cites a specific placement, number, gate, or center from the data above.
-- Keep the warm-but-direct, grounded literary voice.${noTimeNote}
+- Keep the warm-but-direct, grounded literary voice.
+- Respect the per-section word counts above. If a section was OK, keep it at roughly the same length and same density of citations; do not slash it. Make your edits where the diff actually flagged a problem.${noTimeNote}
 
 JSON DISCIPLINE (the parser is strict):
 - Output a single JSON object with exactly the nine schema keys, nothing else — no preamble, no postscript, no code fences.

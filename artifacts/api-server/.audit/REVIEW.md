@@ -5,17 +5,36 @@ Script: `pnpm --filter @workspace/api-server run audit:foundation`
 Outputs: `alex-nyc.json`, `iris-london-untimed.json`, `kenji-tokyo.json`,
 `summary.json` in this directory.
 
-## Gate result
+## Gate result (Task #36 follow-up — post per-section gate + smart retry)
 
 | Profile | Passed | Words | Retried | Notes |
 | --- | --- | --- | --- | --- |
-| alex-nyc | yes | 5311 | yes | first attempt 6631w (over 6500 cap) → retry trimmed to 5311w |
-| iris-london-untimed | yes | 5968 | no | clean on first attempt |
-| kenji-tokyo | yes | 5909 | yes | one full re-run needed (prior run produced 4363w under floor) |
+| alex-nyc | yes | 5158 | yes | first attempt 5841w (in range) had `forbidden phrase "trust the process"` + forwardCalendar 765w (+39%) → retry produced clean reading; bigThree dropped to 427w (-39%, advisory under-run) |
+| iris-london-untimed | yes | 5855 | yes | first attempt 6320w (in range) had fourPillarsStrategy 955w / forwardCalendar 751w / practiceSet 740w over-runs → retry trimmed all three to within ±35% (per-section diff fed back to model) |
+| kenji-tokyo | yes | 5930 | yes | first attempt was a JSON parse error (model returned malformed JSON) → smart retry path used JSON-discipline-only feedback (no synthesised "expand sections" length advice) and retry came in clean within range |
 
 All three profiles satisfy `passed: true` and land in the 5,000–6,500 word
-envelope. No forbidden phrases, no missing sections, no uncited sections in
-any of the saved outputs.
+envelope on the **final** reading. Per-section ±35% holds for every section
+except `bigThree` on alex-nyc (under-running by 4 percentage points beyond
+the band — see drift note below).
+
+### Acceptance against Task #36
+
+Task #36 asked: stop the model over-writing convergenceMap,
+fourPillarsStrategy, and practiceSet sections. Concrete result on the saved
+final readings:
+
+| Section | alex-nyc | iris-london | kenji-tokyo | Target | Within ±35% on all 3? |
+| --- | --- | --- | --- | --- | --- |
+| convergenceMap | 533w (-11%) | 492w (-18%) | 602w (+0.3%) | ~600 | ✅ |
+| fourPillarsStrategy | 621w (+3.5%) | 703w (+17%) | 803w (+33.8%) | ~600 | ✅ |
+| practiceSet | 548w (+9.6%) | 500w (+0%) | 557w (+11.4%) | ~500 | ✅ |
+
+The three sections the task targeted are now **reliably within tolerance
+across all three profiles**. Prior run had these same sections over-running
+by 30–60% (e.g. `kenji` retry produced practiceSet 818w / shadowProfile 991w
+and busted the 6,500 ceiling at 7,097w; `iris` first attempt landed
+practiceSet at 765w).
 
 ## Citation accuracy (spot-check vs. computed chart)
 
@@ -78,17 +97,37 @@ scripts) pass `new Date()`.
 
 ## Other findings worth surfacing (non-blocking)
 
-1. **Length variance in `convergenceMap`, `fourPillarsStrategy`, and
-   `practiceSet`** — the model reliably over-runs these three sections by
-   30–50% (advisory, not gate-failing). The total stays under the 6,500
-   ceiling either by retry-induced trimming (alex) or by other sections
-   under-running. Worth tightening per-section briefs in a future round.
-   Tracked as follow-up.
+1. **(Resolved by Task #36)** ~~Length variance in `convergenceMap`,
+   `fourPillarsStrategy`, and `practiceSet`~~ — these three sections now sit
+   within ±35% of target on all three profiles. Fix combined three changes:
+   (a) per-section over-runs are now gate failures (`audit.ts`
+   `SECTION_TOLERANCE` reasons-not-advisories), (b) the retry prompt feeds
+   the model a per-section word-count diff so it trims surgically instead of
+   rewriting from scratch, and (c) the prompt briefs add `HARD CAP 700` /
+   `HARD CAP 600` language to the three over-running sections.
 
-2. **`kenji-tokyo` is the hardest profile in the set** — across all the runs
+2. **Retry can over-correct sections it wasn't asked to touch** — on
+   `alex-nyc` the retry trimmed `bigThree` from 606w (within band) down to
+   427w (-39%, outside ±35% on the under-side). The surgical-diff retry tells
+   the model "section X was OK — keep it at roughly the same length", but
+   the model still slashed it. Possible mitigation: pass OK sections back
+   verbatim in the retry prompt instead of relying on the model to preserve
+   them. Tracked as follow-up.
+
+3. **`kenji-tokyo` is the hardest profile in the set** — across all the runs
    in this task it has produced (in different attempts) the forbidden phrase
    `you are special`, length-cap overruns at 6964w, JSON parse failures, and
    under-floor results at 4363w. Whatever combination of Manifestor / 6-2
    profile / 4 defined centers / 3-6-9 triad / 33 Life Path produces longer,
    more verbose output that the model has to actively prune. Worth keeping
    `kenji-tokyo` as the "hard case" in any future audit set.
+
+4. **JSON parse errors recur on long readings** — both `alex-nyc` and
+   `kenji-tokyo` first-attempts in the most recent run died on the model
+   emitting an unescaped `"` inside a section value (parse fails ~12–15kb
+   into the response). This is independent of length and is mitigated by the
+   smart parse-error retry path (`generate.ts`: parse failures now retry
+   with a JSON-discipline-only prompt and no length advice, which prevents
+   the over-write feedback loop that was producing 7,097-word retries). Long
+   term, switching to Anthropic's tool-use / structured-output mode for
+   foundation generation would eliminate the parse-error class entirely.
