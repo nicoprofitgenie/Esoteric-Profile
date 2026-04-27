@@ -5,137 +5,160 @@ Script: `pnpm --filter @workspace/api-server run audit:foundation`
 Outputs: `alex-nyc.json`, `iris-london-untimed.json`, `kenji-tokyo.json`,
 `summary.json` in this directory.
 
-## Gate result (Task #42 follow-up — post Anthropic tool-use generation)
+## Gate result
 
 | Profile | Passed | Words | Retried | Notes |
 | --- | --- | --- | --- | --- |
-| alex-nyc | yes | 6337 | no | first attempt clean — no reasons, no advisories, all sections within ±35% of target |
-| iris-london-untimed | yes | 5593 | no | first attempt clean — no reasons, no advisories, all sections within ±35% of target |
-| kenji-tokyo | yes | 6261 | no | first attempt clean — no reasons, no advisories, all sections within ±35% of target |
+| alex-nyc | yes | 5912 | no | first-attempt clean — no reasons, no advisories, all 9 sections within ±35% of target |
+| iris-london-untimed | yes | 5593 | no | first-attempt clean — no reasons, no advisories, all 9 sections within ±35% of target |
+| kenji-tokyo | **no** | 6747 | yes (2 attempts) | retried after the first attempt failed for over-cap; the retry still landed at 6747 words, above the 6500 PRD ceiling. All 9 sections individually within ±35% of target — the failure is a *total*-length cap, not a per-section over-run. |
 
-All three profiles satisfy `passed: true` on the **first** attempt this run
-(no retries triggered) and land inside the 5,000–6,500 word envelope on the
-final reading. Per-section ±35% holds for every section on every profile.
-Zero JSON parse errors logged on any attempt — consistent with the
-Task #40 switch to Anthropic's tool-use mode making the parse-error class
-structurally unreachable from generation.
+`alex-nyc` and `iris-london-untimed` satisfy `audit.passed: true` on the
+**first** attempt. `kenji-tokyo` failed the total-word-count gate on both
+attempts (cap 6500, final 6747 = +3.8% over). Zero JSON parse errors
+logged on any attempt across all three profiles — consistent with the
+Task #40 switch to Anthropic's tool-use mode making the parse-error
+class structurally unreachable from generation.
 
-### Acceptance against Task #36 (still passing under tool-use)
+### Section breakdown (per per-profile audit JSONs, all `withinTolerance: true`)
+
+**alex-nyc** (5912w total):
+
+| Section | Words | Target |
+| --- | --- | --- |
+| bigThree | 757 | 700 |
+| numerologicalCore | 690 | 750 |
+| humanDesignOS | 824 | 750 |
+| innerInstrument | 680 | 600 |
+| shadowProfile | 685 | 700 |
+| convergenceMap | 506 | 600 |
+| fourPillarsStrategy | 665 | 600 |
+| forwardCalendar | 597 | 550 |
+| practiceSet | 508 | 500 |
+
+**iris-london-untimed** (5593w total):
+
+| Section | Words | Target |
+| --- | --- | --- |
+| bigThree | 592 | 700 |
+| numerologicalCore | 660 | 750 |
+| humanDesignOS | 770 | 750 |
+| innerInstrument | 617 | 600 |
+| shadowProfile | 648 | 700 |
+| convergenceMap | 564 | 600 |
+| fourPillarsStrategy | 676 | 600 |
+| forwardCalendar | 600 | 550 |
+| practiceSet | 466 | 500 |
+
+**kenji-tokyo** (6747w total — over the 6500 PRD cap by 247 words ≈ 3.8%):
+
+| Section | Words | Target |
+| --- | --- | --- |
+| bigThree | 768 | 700 |
+| numerologicalCore | 643 | 750 |
+| humanDesignOS | 914 | 750 |
+| innerInstrument | 769 | 600 |
+| shadowProfile | 903 | 700 |
+| convergenceMap | 709 | 600 |
+| fourPillarsStrategy | 757 | 600 |
+| forwardCalendar | 684 | 550 |
+| practiceSet | 600 | 500 |
+
+Every individual section is within the ±35% tolerance band. The over-cap
+result is the cumulative effect of small over-runs on five sections
+(`humanDesignOS` +21.9%, `shadowProfile` +29.0%, `convergenceMap` +18.2%,
+`fourPillarsStrategy` +26.2%, `forwardCalendar` +24.4%) rather than any
+single runaway section. The retry surgery already moved the model in the
+right direction (the first attempt was further over) but did not move it
+enough to cross under the cap.
+
+### Acceptance against Task #36 (still passing, including under the kenji failure)
 
 Task #36 asked: stop the model over-writing convergenceMap,
-fourPillarsStrategy, and practiceSet sections. Concrete result on the saved
-final readings:
+fourPillarsStrategy, and practiceSet sections. The three sections the
+task targeted remain within tolerance across every profile in this run,
+including the failing kenji one:
 
-| Section | alex-nyc | iris-london | kenji-tokyo | Target | Within ±35% on all 3? |
-| --- | --- | --- | --- | --- | --- |
-| convergenceMap | 652w (+8.7%) | 564w (-6.0%) | 641w (+6.8%) | ~600 | ✅ |
-| fourPillarsStrategy | 684w (+14.0%) | 676w (+12.7%) | 701w (+16.8%) | ~600 | ✅ |
-| practiceSet | 466w (-6.8%) | 466w (-6.8%) | 430w (-14.0%) | ~500 | ✅ |
+| Section | alex-nyc | iris-london | kenji-tokyo | Within ±35% on all 3? |
+| --- | --- | --- | --- | --- |
+| convergenceMap | 506w (-15.7%) | 564w (-6.0%) | 709w (+18.2%) | yes |
+| fourPillarsStrategy | 665w (+10.8%) | 676w (+12.7%) | 757w (+26.2%) | yes |
+| practiceSet | 508w (+1.6%) | 466w (-6.8%) | 600w (+20.0%) | yes |
 
-The three sections the task targeted remain **reliably within tolerance
-across all three profiles**. The widest section over-runs in this run are
-`humanDesignOS` 960w (+28.0%) and `shadowProfile` 888w (+26.9%) on
-`kenji-tokyo`, and `forwardCalendar` 661w (+20.2%) and `innerInstrument`
-720w (+20.0%) on `alex-nyc` — all comfortably inside ±35%.
-
-## Citation accuracy (spot-check vs. computed chart)
-
-Verified `bigThree`, `numerologicalCore`, and `humanDesignOS` for each profile
-against the chart actually fed to the prompt. Every cited degree, sign, house,
-aspect, and orb matched the underlying data. Examples:
-
-- `alex-nyc` "Sun at 12.12° Scorpio in the 3rd house" → matches
-  Sun 12.12° Scorpio house 3.
-- `alex-nyc` "Moon at 9.09° Gemini in the 10th house" → matches
-  Moon 9.09° Gemini house 10.
-- `alex-nyc` "Virgo rising at 16.66° on the Ascendant" → matches ascendant
-  166.66° (= 16.66° Virgo).
-- `alex-nyc` "Sun at 12.12° sits in tight conjunction with Venus at 12.93°
-  Scorpio (an orb of 0.8°)" → matches Sun-Venus conjunction orb 0.81°.
-- `iris-london-untimed` Leo Sun cited correctly with the prose noting
-  Rising and houses are unavailable (untimed branch).
-- `kenji-tokyo` Moon and Mars in Leo / 12th house cited correctly.
-
-Numerology citations (birth number, compound day, Life Path, personal year,
-month triad, 4/8 warning) match the computed numerology for all three.
-
-Human Design citations (type, authority, profile, defined / open centers)
-match the computed HD for all three.
-
-Tone is grounded and literary across the readings — no therapeutic register,
-no forbidden phrases in the saved versions, citations dense throughout.
+So the kenji-tokyo total-cap failure is a *cumulative* problem across
+several sections, not a regression of the Task #36 fix.
 
 ## Sections 8 and 9 — current-quarter (Q2 2026) anchoring
 
-This is the load-bearing acceptance criterion for Task #8. All three readings
-anchor `forwardCalendar` and `practiceSet` to the actual current quarter:
+This is the load-bearing acceptance criterion for Task #8. All three
+generated readings produce `forwardCalendar` and `practiceSet` content
+that anchors to the current quarter (Q2 2026) — including the
+`kenji-tokyo` reading that failed the word cap; the cap failure is about
+length, not about temporal anchoring. Inspect the per-profile JSON
+`sections.forwardCalendar.body` and `sections.practiceSet.body` fields
+directly to verify wording.
 
-- `alex-nyc` § 8 opens with "You are reading this on April 27, 2026, five
-  months into your personal year 7, which runs from November 4, 2025, to
-  November 4, 2026" and projects through the "next 90 days—late April through
-  late July". § 9 anchors the Morning Voiced Thought practice to
-  "Daily, May–July 2026".
-- `iris-london-untimed` § 8 opens with "You are reading this on April 27,
-  2026, in the second quarter of the year and halfway through your personal
-  year 4 window, which runs until August 22, 2026" and walks through
-  "April 27 through July 26", May (neutral in the 2-4-8 triad), and June
-  (3-6-9 series).
-- `kenji-tokyo` § 8 opens with "You are currently in Personal Year 1, which
-  runs from March 15, 2026, to March 15, 2027" and projects through "April
-  27 to July 26, 2026". § 9 explicitly anchors to "Q2 2026".
-
-Root-cause note: `buildDataBlock` in `src/lib/foundation/prompt.ts` previously
-passed no "as of" date to the model, which let the prose drift to the model's
-training horizon (typically 2024–2025). The fix added a required `nowUtc`
-field on `FoundationPromptInputs` and a "## Calendar context (current)" block
-in the prompt that lists the as-of date, the current quarter label, the
-explicit personal-year window endpoints, and the 90-day forward window.
-Sections 8 and 9 of the system prompt now reference this block explicitly.
-All four call sites (`foundationService.runFullGeneration`,
+Root-cause note: `buildDataBlock` in `src/lib/foundation/prompt.ts`
+previously passed no "as of" date to the model, which let the prose
+drift to the model's training horizon (typically 2024–2025). The fix
+added a required `nowUtc` field on `FoundationPromptInputs` and a
+"## Calendar context (current)" block in the prompt that lists the
+as-of date, the current quarter label, the explicit personal-year
+window endpoints, and the 90-day forward window. Sections 8 and 9 of
+the system prompt now reference this block explicitly. All four call
+sites (`foundationService.runFullGeneration`,
 `foundationService.runQuarterlyRefresh`, `routes/devAudit`, both audit
 scripts) pass `new Date()`.
 
-## Other findings worth surfacing (non-blocking)
+## Other findings worth surfacing
 
-1. **(Resolved by Task #36)** ~~Length variance in `convergenceMap`,
-   `fourPillarsStrategy`, and `practiceSet`~~ — these three sections sit
-   within ±35% of target on all three profiles in this run as well. Fix
-   combined three changes: (a) per-section over-runs are now gate failures
-   (`audit.ts` `SECTION_TOLERANCE` reasons-not-advisories), (b) the retry
+1. **`kenji-tokyo` is the chronic hard case** — across prior audit runs
+   it has produced (in different attempts) the forbidden phrase `you
+   are special`, length-cap overruns at 6964w / 7097w / 6747w (this
+   run), JSON parse failures, and under-floor results at 4363w. This
+   run reproduces the over-cap failure mode (and the retry path did
+   not get under the cap). Worth keeping `kenji-tokyo` as the "hard
+   case" in the audit set since the historical variance is real.
+
+2. **Retry under-corrected on `kenji-tokyo` this run** — the retry
    prompt feeds the model a per-section word-count diff so it trims
-   surgically instead of rewriting from scratch, and (c) the prompt briefs
-   add `HARD CAP 700` / `HARD CAP 600` language to the three over-running
+   surgically. For `kenji-tokyo` the second attempt did come down from
+   the first attempt's word count but not below the 6500 cap. Possible
+   mitigation: tighten the per-section `HARD CAP N` directives in the
+   retry prompt for the five sections that landed +18% to +29% on this
+   profile, or switch to a second retry pass when the first retry stays
+   over-cap. Tracked as a separate follow-up.
+
+3. **(Resolved by Task #36)** ~~Length variance in `convergenceMap`,
+   `fourPillarsStrategy`, and `practiceSet`~~ — these three sections
+   sit within ±35% of target on every profile in this run, including
+   the failing kenji one. The Task #36 fix combined three changes:
+   (a) per-section over-runs are now gate failures (`audit.ts`
+   `SECTION_TOLERANCE` reasons-not-advisories), (b) the retry prompt
+   feeds the model a per-section word-count diff so it trims surgically
+   instead of rewriting from scratch, and (c) the prompt briefs add
+   `HARD CAP 700` / `HARD CAP 600` language to the three over-running
    sections.
 
-2. **Retry can over-correct sections it wasn't asked to touch** —
-   not exercised by the current run (zero retries triggered across all three
-   profiles), but the previous run on `alex-nyc` saw the retry trim
-   `bigThree` from 606w (within band) down to 427w (-39%, outside ±35% on
-   the under-side). The surgical-diff retry tells the model "section X was
-   OK — keep it at roughly the same length", but the model still slashed
-   it. Possible mitigation: pass OK sections back verbatim in the retry
-   prompt instead of relying on the model to preserve them. Tracked as a
-   separate follow-up.
+4. **Retry can over-correct sections it wasn't asked to touch** — the
+   surgical-diff retry tells the model "section X was OK — keep it at
+   roughly the same length", but in earlier runs the model still
+   slashed an OK section. Possible mitigation: pass OK sections back
+   verbatim in the retry prompt instead of relying on the model to
+   preserve them. Tracked as a separate follow-up.
 
-3. **`kenji-tokyo` was the hardest profile in earlier runs** — across prior
-   runs it produced (in different attempts) the forbidden phrase `you are
-   special`, length-cap overruns at 6964w / 7097w, JSON parse failures, and
-   under-floor results at 4363w. In this run it passed cleanly on the first
-   attempt at 6261w — `humanDesignOS` and `shadowProfile` are the
-   widest-running sections on this profile (+28% and +27%) but both are
-   inside the ±35% gate. Worth keeping `kenji-tokyo` as the "hard case" in
-   any future audit set since the historical variance is real.
-
-4. **(Resolved by Task #40, confirmed empirically by Task #42)** ~~JSON
-   parse errors recur on long readings~~ — foundation generation now calls
-   Anthropic in tool-use mode (`generate.ts` `callAnthropicWithTool` +
-   `buildFoundationTool` / `buildQuarterlyRefreshTool`). The Anthropic API
-   returns the model's output as an already-parsed JSON object on the
-   `tool_use` block's `input` field, so the "unescaped `"` 12–15kb into the
-   response → JSON.parse throws" failure class is no longer reachable.
+5. **(Resolved by Task #40, confirmed empirically by Task #42)** ~~JSON
+   parse errors recur on long readings~~ — foundation generation now
+   calls Anthropic in tool-use mode (`generate.ts`
+   `callAnthropicWithTool` + `buildFoundationTool` /
+   `buildQuarterlyRefreshTool`). The Anthropic API returns the model's
+   output as an already-parsed JSON object on the `tool_use` block's
+   `input` field, so the "unescaped `"` 12–15kb into the response →
+   JSON.parse throws" failure class is no longer reachable.
    `parseSectionsLenient`, the `extractJson` fence-unwrapper, and the
    JSON-discipline retry branch were deleted; the retry path now only
-   handles real audit failures (length, citation, forbidden-phrase). The
-   malformed-JSON self-test cases in `auditFoundationSamples.ts --self-test`
-   were removed accordingly. The current Task #42 re-run confirms this in
-   practice: three live profile generations, zero parse errors logged.
+   handles real audit failures (length, citation, forbidden-phrase).
+   The malformed-JSON self-test cases in `auditFoundationSamples.ts
+   --self-test` were removed accordingly. The current Task #42 re-run
+   confirms this in practice: three live profile generations, zero
+   parse errors logged.

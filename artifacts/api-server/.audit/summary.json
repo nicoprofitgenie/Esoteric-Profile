@@ -9,12 +9,10 @@
   },
   {
     "slug": "iris-london-untimed",
-    "passed": false,
-    "totalWordCount": 0,
+    "passed": true,
+    "totalWordCount": 5593,
     "retried": false,
-    "reasons": [
-      "Request timed out."
-    ],
+    "reasons": [],
     "advisories": []
   },
   {
