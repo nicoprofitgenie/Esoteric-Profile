@@ -2,26 +2,24 @@
   {
     "slug": "alex-nyc",
     "passed": true,
-    "totalWordCount": 5158,
-    "retried": true,
+    "totalWordCount": 6337,
+    "retried": false,
     "reasons": [],
-    "advisories": [
-      "Section bigThree is 427 words; target is ~700 (±35%)."
-    ]
+    "advisories": []
   },
   {
     "slug": "iris-london-untimed",
     "passed": true,
-    "totalWordCount": 5855,
-    "retried": true,
+    "totalWordCount": 5593,
+    "retried": false,
     "reasons": [],
     "advisories": []
   },
   {
     "slug": "kenji-tokyo",
     "passed": true,
-    "totalWordCount": 5930,
-    "retried": true,
+    "totalWordCount": 6261,
+    "retried": false,
     "reasons": [],
     "advisories": []
   }
