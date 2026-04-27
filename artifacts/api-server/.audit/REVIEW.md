@@ -122,12 +122,14 @@ scripts) pass `new Date()`.
    more verbose output that the model has to actively prune. Worth keeping
    `kenji-tokyo` as the "hard case" in any future audit set.
 
-4. **JSON parse errors recur on long readings** — both `alex-nyc` and
-   `kenji-tokyo` first-attempts in the most recent run died on the model
-   emitting an unescaped `"` inside a section value (parse fails ~12–15kb
-   into the response). This is independent of length and is mitigated by the
-   smart parse-error retry path (`generate.ts`: parse failures now retry
-   with a JSON-discipline-only prompt and no length advice, which prevents
-   the over-write feedback loop that was producing 7,097-word retries). Long
-   term, switching to Anthropic's tool-use / structured-output mode for
-   foundation generation would eliminate the parse-error class entirely.
+4. **(Resolved by Task #40)** ~~JSON parse errors recur on long readings~~ —
+   foundation generation now calls Anthropic in tool-use mode (`generate.ts`
+   `callAnthropicWithTool` + `buildFoundationTool` / `buildQuarterlyRefreshTool`).
+   The Anthropic API returns the model's output as an already-parsed JSON
+   object on the `tool_use` block's `input` field, so the
+   "unescaped `"` 12–15kb into the response → JSON.parse throws" failure
+   class is no longer reachable. `parseSectionsLenient`, the `extractJson`
+   fence-unwrapper, and the JSON-discipline retry branch were deleted; the
+   retry path now only handles real audit failures (length, citation,
+   forbidden-phrase). The malformed-JSON self-test cases in
+   `auditFoundationSamples.ts --self-test` were removed accordingly.

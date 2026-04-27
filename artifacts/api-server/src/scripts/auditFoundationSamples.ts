@@ -35,7 +35,6 @@ import type { Profile } from "@workspace/db";
 
 import {
   generateFoundationReading,
-  auditAttempt,
   FoundationQualityGateError,
   type FoundationSections,
   type FoundationAttempt,
@@ -221,18 +220,6 @@ interface SelfTestCase {
   expect: (r: FoundationAuditReport) => string | null;
 }
 
-/**
- * A self-test case that exercises the FULL `auditAttempt` parse-or-audit
- * pipeline against a raw model-output string, not just the pure audit
- * function on already-parsed sections. Used to verify malformed-JSON
- * handling.
- */
-interface RawAttemptCase {
-  name: string;
-  rawText: string;
-  expect: (r: ReturnType<typeof auditAttempt>) => string | null;
-}
-
 function runSelfTest(): boolean {
   const cases: SelfTestCase[] = [
     {
@@ -287,51 +274,12 @@ function runSelfTest(): boolean {
     },
   ];
 
-  // Cases that hit the parse-then-audit path used by `generateFoundationReading`.
-  // These verify the regression from the prior implementation where
-  // unparseable model output threw before any audit could run.
-  const rawCases: RawAttemptCase[] = [
-    {
-      name: "auditAttempt: malformed JSON yields a structured fail with parseError",
-      rawText: "this is not JSON at all",
-      expect: (r) => {
-        if (r.parseError === null) return "expected parseError to be set";
-        if (r.audit.passed) return "expected audit to fail";
-        if (!r.audit.reasons[0]?.includes("non-JSON")) {
-          return `parse error not first in reasons: ${r.audit.reasons[0]}`;
-        }
-        if (r.audit.missingSectionKeys.length !== 9) {
-          return `expected all 9 sections missing, got ${r.audit.missingSectionKeys.length}`;
-        }
-        return null;
-      },
-    },
-    {
-      name: "auditAttempt: valid JSON with missing sections is audited (not thrown)",
-      rawText: JSON.stringify({
-        bigThree: "Sun at 12° Scorpio in the 4th house.",
-        // intentionally drop the rest
-      }),
-      expect: (r) => {
-        if (r.parseError !== null) return `unexpected parseError: ${r.parseError}`;
-        if (r.audit.passed) return "expected audit to fail";
-        if (r.audit.missingSectionKeys.length !== 8) {
-          return `expected 8 missing sections, got ${r.audit.missingSectionKeys.length}`;
-        }
-        return null;
-      },
-    },
-    {
-      name: "auditAttempt: JSON wrapped in markdown fences is unwrapped",
-      rawText:
-        "```json\n" + JSON.stringify({ bigThree: "Sun at 12° Scorpio." }) + "\n```",
-      expect: (r) => {
-        if (r.parseError !== null) return `unexpected parseError: ${r.parseError}`;
-        // Audit will still fail (8 missing) but parse must have succeeded.
-        return null;
-      },
-    },
-  ];
+  // NB: the previous implementation also covered a "parse-then-audit" path
+  // for raw model-output strings (malformed JSON, markdown-fenced JSON, etc).
+  // Those cases were removed when generation switched to Anthropic's
+  // tool-use mode — the API now returns the model's output as a structured
+  // object on the tool_use block's `input` field, so the parse-error class
+  // is no longer reachable from generation.
 
   let allPassed = true;
   for (const c of cases) {
@@ -342,17 +290,6 @@ function runSelfTest(): boolean {
       allPassed = false;
       console.error(`  FAIL  ${c.name}: ${err}`);
       console.error(formatAuditReport(report));
-    } else {
-      console.log(`  ok    ${c.name}`);
-    }
-  }
-  for (const c of rawCases) {
-    const result = auditAttempt(c.rawText);
-    const err = c.expect(result);
-    if (err) {
-      allPassed = false;
-      console.error(`  FAIL  ${c.name}: ${err}`);
-      console.error(formatAuditReport(result.audit));
     } else {
       console.log(`  ok    ${c.name}`);
     }

@@ -29,7 +29,6 @@ export type FoundationSections = Record<FoundationSectionKey, string>;
 export interface FoundationAttempt {
   phase: "first" | "retry";
   audit: FoundationAuditReport;
-  parseError: string | null;
   sections: Partial<FoundationSections>;
 }
 
@@ -66,88 +65,137 @@ export class FoundationQualityGateError extends Error {
   }
 }
 
-function extractJson(text: string): string {
-  const trimmed = text.trim();
-  if (trimmed.startsWith("{")) return trimmed;
-  const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (fence?.[1]) return fence[1].trim();
-  const first = trimmed.indexOf("{");
-  const last = trimmed.lastIndexOf("}");
-  if (first !== -1 && last !== -1) return trimmed.slice(first, last + 1);
-  return trimmed;
+/**
+ * Per-section briefs surfaced as the JSON-schema `description` for each
+ * property so the model has the section purpose AND the length target right
+ * next to the field name when emitting the tool call. The full prose briefs
+ * still live in `FOUNDATION_SYSTEM_PROMPT`; these are condensed reminders.
+ */
+const SECTION_TOOL_DESCRIPTIONS: Record<FoundationSectionKey, string> = {
+  bigThree:
+    "Section 1: The Big Three — Sun, Moon, Rising at exact degree, sign, and house. ~700 words.",
+  numerologicalCore:
+    "Section 2: Numerological core — birth number, expression, compound, three-scholar braid, personal year. ~750 words.",
+  humanDesignOS:
+    "Section 3: Human Design OS — type, strategy, authority, profile, defined and open centers, channels. ~750 words.",
+  innerInstrument:
+    "Section 4: Vedic Antahkarana — manas, buddhi, ahamkara, chitta, dominant vs. weakest. ~600 words.",
+  shadowProfile:
+    "Section 5: Five named shadows — Contra-Sun, Pluto/12th, Saturn, Moon-anima, Chiron. ~700 words.",
+  convergenceMap:
+    "Section 6: Convergence map — where systems agree and where they diverge. ~600 words; HARD CAP 700.",
+  fourPillarsStrategy:
+    "Section 7: Four pillars — Daily Machine, Public Identity, Pipeline, Inner Work. EXACTLY four ~150-word paragraphs. ~600 words; HARD CAP 700.",
+  forwardCalendar:
+    "Section 8: Forward calendar — next 90 days anchored to the as-of date in the Calendar context block. ~550 words.",
+  practiceSet:
+    "Section 9: Five concrete practices — name, when, why. EXACTLY five ~100-word paragraphs. ~500 words; HARD CAP 600.",
+};
+
+const FOUNDATION_TOOL_NAME = "emit_foundation_reading";
+const QUARTERLY_REFRESH_TOOL_NAME = "emit_quarterly_refresh";
+
+/**
+ * Tool definition for the full nine-section reading. Using the SDK's tool-use
+ * mode means the Anthropic API enforces this schema server-side and returns
+ * the model's output as an already-parsed JSON object on the `tool_use`
+ * block's `input` field. This eliminates the entire "model emitted an
+ * unescaped quote at byte 13kb and broke JSON.parse" failure mode that
+ * previously cost a full retry round-trip on roughly two of every three
+ * generations (see `.audit/REVIEW.md` finding #4).
+ */
+type SectionTool = {
+  name: string;
+  description: string;
+  input_schema: {
+    type: "object";
+    properties: Record<string, { type: "string"; description: string }>;
+    required: string[];
+  };
+};
+
+function buildSectionTool(
+  name: string,
+  description: string,
+  keys: readonly FoundationSectionKey[],
+): SectionTool {
+  const properties: Record<string, { type: "string"; description: string }> =
+    {};
+  for (const key of keys) {
+    properties[key] = {
+      type: "string",
+      description: SECTION_TOOL_DESCRIPTIONS[key],
+    };
+  }
+  return {
+    name,
+    description,
+    input_schema: {
+      type: "object",
+      properties,
+      required: [...keys],
+    },
+  };
 }
 
-async function callAnthropic(
+function buildFoundationTool(): SectionTool {
+  return buildSectionTool(
+    FOUNDATION_TOOL_NAME,
+    "Emit the completed nine-section Foundation Reading. Each property value must be the full prose for that section.",
+    FOUNDATION_SECTION_KEYS,
+  );
+}
+
+function buildQuarterlyRefreshTool(): SectionTool {
+  return buildSectionTool(
+    QUARTERLY_REFRESH_TOOL_NAME,
+    "Emit the regenerated quarterly-refresh sections only (forwardCalendar and practiceSet). Sections 1–7 are unchanged and must not be returned.",
+    QUARTERLY_REFRESH_KEYS,
+  );
+}
+
+/**
+ * Run a single Anthropic call in tool-use mode and return the structured
+ * sections object the model emitted. Errors out (rather than returning a
+ * partial result) if the API does not return a tool_use block — under
+ * `tool_choice: { type: "tool", name: ... }` the API is contractually
+ * required to do so, so a missing block is an upstream incident, not a
+ * normal generation failure to retry through.
+ */
+async function callAnthropicWithTool(
   systemPrompt: string,
   userPrompt: string,
-): Promise<string> {
+  tool: SectionTool,
+): Promise<Partial<FoundationSections>> {
   const message = await anthropic.messages.create({
     model: FOUNDATION_MODEL,
     max_tokens: 16000,
     system: systemPrompt,
+    tools: [tool],
+    tool_choice: { type: "tool", name: tool.name },
     messages: [{ role: "user", content: userPrompt }],
   });
-  const block = message.content[0];
-  if (!block || block.type !== "text") {
-    throw new Error("Anthropic returned no text content");
+  const toolUseBlock = message.content.find(
+    (b) => b.type === "tool_use" && b.name === tool.name,
+  );
+  if (!toolUseBlock || toolUseBlock.type !== "tool_use") {
+    throw new Error(
+      `Anthropic returned no tool_use block for ${tool.name} (stop_reason=${message.stop_reason}); cannot proceed without structured output.`,
+    );
   }
-  return block.text;
-}
-
-/**
- * Parse a raw model response into a (possibly partial) sections object.
- * Returns the parsed object and a parse-error message — never throws — so
- * the caller can hand the result straight to the audit module and produce a
- * structured audit event for malformed output rather than crashing the
- * generation pipeline.
- */
-function parseSectionsLenient(rawText: string): {
-  sections: Partial<FoundationSections>;
-  parseError: string | null;
-} {
-  const raw = extractJson(rawText);
-  try {
-    const parsed = JSON.parse(raw) as Partial<FoundationSections>;
-    if (parsed === null || typeof parsed !== "object") {
-      return {
-        sections: {},
-        parseError: `Model returned a JSON value of type ${parsed === null ? "null" : typeof parsed}, expected an object with the nine section keys.`,
-      };
+  const input = toolUseBlock.input;
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new Error(
+      `Anthropic tool_use block for ${tool.name} returned non-object input (got ${input === null ? "null" : Array.isArray(input) ? "array" : typeof input}).`,
+    );
+  }
+  const sections: Partial<FoundationSections> = {};
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    if (typeof v === "string") {
+      sections[k as FoundationSectionKey] = v;
     }
-    return { sections: parsed, parseError: null };
-  } catch (err) {
-    return {
-      sections: {},
-      parseError: `Model returned non-JSON response: ${(err as Error).message}`,
-    };
   }
-}
-
-/**
- * Audit any model attempt — even an unparseable one. The returned report is
- * always a fully-shaped FoundationAuditReport (so it can be logged in the
- * same schema), with `passed: false` and a leading reason describing the
- * parse failure when the JSON is malformed.
- */
-export function auditAttempt(rawText: string): {
-  sections: Partial<FoundationSections>;
-  audit: FoundationAuditReport;
-  parseError: string | null;
-} {
-  const { sections, parseError } = parseSectionsLenient(rawText);
-  const baseAudit = auditFoundationSections(sections);
-  if (parseError) {
-    return {
-      sections,
-      parseError,
-      audit: {
-        ...baseAudit,
-        passed: false,
-        reasons: [parseError, ...baseAudit.reasons],
-      },
-    };
-  }
-  return { sections, audit: baseAudit, parseError: null };
+  return sections;
 }
 
 /**
@@ -186,54 +234,47 @@ export async function generateFoundationReading(
   inputs: FoundationInputs,
 ): Promise<FoundationGenerationResult> {
   const userPrompt = buildFoundationUserPrompt(inputs);
-  const firstText = await callAnthropic(FOUNDATION_SYSTEM_PROMPT, userPrompt);
+  const tool = buildFoundationTool();
   const attempts: FoundationAttempt[] = [];
-  let { sections, audit, parseError } = auditAttempt(firstText);
+  let sections = await callAnthropicWithTool(
+    FOUNDATION_SYSTEM_PROMPT,
+    userPrompt,
+    tool,
+  );
+  let audit = auditFoundationSections(sections);
   let retried = false;
   logAudit(audit, { phase: "first", retried });
-  attempts.push({ phase: "first", audit, parseError, sections });
+  attempts.push({ phase: "first", audit, sections });
 
   if (!audit.passed) {
     logger.warn(
-      { reasons: audit.reasons, parseError },
+      { reasons: audit.reasons },
       "Foundation reading failed quality gate; retrying once with feedback",
     );
-    // Two retry shapes:
-    //  1. Parse-error case: the model returned malformed JSON, so we have
-    //     no real per-section data — every section is "missing" and total
-    //     is 0 words. Feeding the synthesized "expand sections" length
-    //     reason to the model would be actively misleading (it would write
-    //     a 7,000-word retry on top of an already-too-long first draft).
-    //     So we send a JSON-discipline-only retry with no length feedback.
-    //  2. Real audit failure: send the audit reasons plus per-section word
-    //     counts so the model can trim/expand surgically rather than
-    //     rewriting from scratch and over-correcting.
-    const isParseFailure = parseError !== null;
-    const retryReasons = isParseFailure
-      ? [
-          `Your previous response was not valid JSON (${parseError}). Output strict JSON only — see the JSON discipline rules below.`,
-        ]
-      : audit.reasons;
-    const previousSectionWordCounts = isParseFailure
-      ? undefined
-      : (Object.fromEntries(
-          audit.sectionAudits
-            .filter((s) => s.present)
-            .map((s) => [s.key, s.wordCount]),
-        ) as Partial<Record<FoundationSectionKey, number>>);
+    // Tool-use eliminates the JSON-parse failure class entirely (the API
+    // returns the model's tool input as an already-parsed object), so the
+    // only retry shape we need is the real audit-failure one: send the
+    // audit reasons plus per-section word counts so the model can
+    // trim/expand surgically rather than rewriting from scratch.
+    const previousSectionWordCounts = Object.fromEntries(
+      audit.sectionAudits
+        .filter((s) => s.present)
+        .map((s) => [s.key, s.wordCount]),
+    ) as Partial<Record<FoundationSectionKey, number>>;
     const retryPrompt = buildFoundationRetryPrompt(
       inputs,
-      retryReasons,
+      audit.reasons,
       previousSectionWordCounts,
     );
-    const retryText = await callAnthropic(
+    sections = await callAnthropicWithTool(
       FOUNDATION_SYSTEM_PROMPT,
       retryPrompt,
+      tool,
     );
-    ({ sections, audit, parseError } = auditAttempt(retryText));
+    audit = auditFoundationSections(sections);
     retried = true;
     logAudit(audit, { phase: "retry", retried });
-    attempts.push({ phase: "retry", audit, parseError, sections });
+    attempts.push({ phase: "retry", audit, sections });
   }
 
   if (!audit.passed) {
@@ -241,7 +282,6 @@ export async function generateFoundationReading(
       {
         reasons: audit.reasons,
         wordCount: audit.totalWordCount,
-        parseError,
       },
       "Foundation reading rejected by quality gate after retry",
     );
@@ -269,22 +309,12 @@ export async function refreshForwardSections(
   existingSections: FoundationSections,
 ): Promise<{ sections: FoundationSections; wordCount: number; model: string }> {
   const userPrompt = buildQuarterlyRefreshPrompt(inputs, existingSections);
-  const text = await callAnthropic(FOUNDATION_SYSTEM_PROMPT, userPrompt);
-  const { sections: parsed, parseError } = parseSectionsLenient(text);
-  if (parseError) {
-    // Audit the (empty) sections so the failure shows up in the same log
-    // schema as a normal generation failure, then throw.
-    const failAudit = auditFoundationSections({});
-    logAudit(
-      {
-        ...failAudit,
-        passed: false,
-        reasons: [parseError, ...failAudit.reasons],
-      },
-      { phase: "first", retried: false },
-    );
-    throw new Error(`Quarterly refresh ${parseError}`);
-  }
+  const tool = buildQuarterlyRefreshTool();
+  const parsed = await callAnthropicWithTool(
+    FOUNDATION_SYSTEM_PROMPT,
+    userPrompt,
+    tool,
+  );
   for (const key of QUARTERLY_REFRESH_KEYS) {
     if (typeof parsed[key] !== "string" || !parsed[key]?.trim()) {
       throw new Error(`Quarterly refresh missing section: ${key}`);

@@ -62,18 +62,7 @@ VOICE RULES (warm-but-direct, second-person, present tense):
 - Treat shadow material with respect, not warning.
 - Each section must stand on its own AND reference at least one prior section, building cumulative intimacy.
 
-OUTPUT FORMAT — STRICT JSON ONLY (no markdown fences, no commentary). Schema:
-{
-  "bigThree": "...",
-  "numerologicalCore": "...",
-  "humanDesignOS": "...",
-  "innerInstrument": "...",
-  "shadowProfile": "...",
-  "convergenceMap": "...",
-  "fourPillarsStrategy": "...",
-  "forwardCalendar": "...",
-  "practiceSet": "..."
-}
+OUTPUT FORMAT — call the \`emit_foundation_reading\` tool with one string per section. The tool's schema enforces all nine keys (bigThree, numerologicalCore, humanDesignOS, innerInstrument, shadowProfile, convergenceMap, fourPillarsStrategy, forwardCalendar, practiceSet); do not emit any prose outside the tool call. The quarterly-refresh variant uses the \`emit_quarterly_refresh\` tool with only forwardCalendar and practiceSet.
 
 SECTION CONTENT BRIEFS (you must execute each):
 
@@ -97,9 +86,7 @@ SECTION CONTENT BRIEFS (you must execute each):
 
 LENGTH BUDGET: 5,000–6,500 words total across the nine sections. You will be measured. The HARD CAPs on sections 6, 7, and 9 are non-negotiable — those three sections have historically over-run by 30–50% and crowded the budget. The other six sections should sit close to their ~target word counts; do not inflate them to compensate if you find sections 6/7/9 want to spill over. Cut the spill instead.
 
-CRITICAL: A single JSON object. No prose before or after. No code fences.
-
-JSON STRING DISCIPLINE: Every section value is one JSON string. Inside that string, escape every literal double-quote as \\" and every newline as \\n. A raw unescaped " or raw line break inside a value will break parsing and the reading will be rejected. Em-dashes, smart quotes, parentheses, and Unicode characters are fine and need no escaping.`;
+CRITICAL: emit the reading via the tool call described in OUTPUT FORMAT above — do not write any prose outside the tool's input fields.`;
 
 export interface FoundationPromptInputs {
   dailyName: string;
@@ -319,7 +306,7 @@ export function buildFoundationUserPrompt(
   const data = buildDataBlock(args);
   return `${data}
 
-Now write the nine-section Foundation Reading as JSON per the system instructions. Reference exact placements from the data above. Address the reader as ${args.dailyName}.`;
+Now write the nine-section Foundation Reading by calling the \`emit_foundation_reading\` tool described in the system instructions. Reference exact placements from the data above. Address the reader as ${args.dailyName}.`;
 }
 
 /** Per-section word counts from the previous attempt — used by the retry
@@ -388,11 +375,7 @@ Rewrite the entire nine-section reading. This time:
 - Keep the warm-but-direct, grounded literary voice.
 - Respect the per-section word counts above. If a section was OK, keep it at roughly the same length and same density of citations; do not slash it. Make your edits where the diff actually flagged a problem.${noTimeNote}
 
-JSON DISCIPLINE (the parser is strict):
-- Output a single JSON object with exactly the nine schema keys, nothing else — no preamble, no postscript, no code fences.
-- Inside every section value, escape every literal double-quote as \\" and every newline as \\n. Em-dashes, smart quotes, and parentheses are fine; raw unescaped " or raw line breaks inside a value will break parsing and the reading will be rejected.
-
-Return strict JSON only.`;
+Return the corrected reading by calling the \`emit_foundation_reading\` tool — one string per section, all nine keys present.`;
 }
 
 export function buildQuarterlyRefreshPrompt(
@@ -413,11 +396,7 @@ This is a QUARTERLY REFRESH for sections 8 (forwardCalendar) and 9 (practiceSet)
 
 ${previewLines}
 
-Now regenerate ONLY the two refresh sections, consistent with the canonical sections above. Output strict JSON with exactly these two keys:
-{
-  "forwardCalendar": "...",
-  "practiceSet": "..."
-}
+Now regenerate ONLY the two refresh sections, consistent with the canonical sections above, by calling the \`emit_quarterly_refresh\` tool with exactly the two keys \`forwardCalendar\` and \`practiceSet\`. Do not return the other seven sections.
 
 Voice rules and forbidden phrases from the system instructions still apply. Reference exact placements. Address the reader as ${args.dailyName}.`;
 }
