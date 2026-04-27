@@ -162,20 +162,31 @@ function buildQuarterlyRefreshTool(): SectionTool {
  * `tool_choice: { type: "tool", name: ... }` the API is contractually
  * required to do so, so a missing block is an upstream incident, not a
  * normal generation failure to retry through.
+ *
+ * `requestTimeoutMs` lets callers extend the SDK's default 10-minute
+ * per-request timeout when they're willing to wait longer (e.g. the
+ * offline audit script, which runs three generations in parallel on the
+ * same key and so sees individual calls slow well past 10 minutes under
+ * contention). Production callers leave this undefined so end-user
+ * requests keep the SDK's 10-minute ceiling.
  */
 async function callAnthropicWithTool(
   systemPrompt: string,
   userPrompt: string,
   tool: SectionTool,
+  requestTimeoutMs?: number,
 ): Promise<Partial<FoundationSections>> {
-  const message = await anthropic.messages.create({
-    model: FOUNDATION_MODEL,
-    max_tokens: 16000,
-    system: systemPrompt,
-    tools: [tool],
-    tool_choice: { type: "tool", name: tool.name },
-    messages: [{ role: "user", content: userPrompt }],
-  });
+  const message = await anthropic.messages.create(
+    {
+      model: FOUNDATION_MODEL,
+      max_tokens: 16000,
+      system: systemPrompt,
+      tools: [tool],
+      tool_choice: { type: "tool", name: tool.name },
+      messages: [{ role: "user", content: userPrompt }],
+    },
+    requestTimeoutMs !== undefined ? { timeout: requestTimeoutMs } : undefined,
+  );
   const toolUseBlock = message.content.find(
     (b) => b.type === "tool_use" && b.name === tool.name,
   );
@@ -231,9 +242,25 @@ function logAudit(
   }
 }
 
+/**
+ * Optional knobs callers can pass to `generateFoundationReading`.
+ *
+ * `requestTimeoutMs` overrides the Anthropic SDK's default 10-minute
+ * per-request timeout for both the first attempt and the retry. Intended
+ * for the offline audit script, which runs multiple generations in
+ * parallel on the same key and so sees individual calls slow past the
+ * default ceiling. Leave undefined in production paths so end-user
+ * requests keep the 10-minute SDK default.
+ */
+export interface FoundationGenerationOptions {
+  requestTimeoutMs?: number;
+}
+
 export async function generateFoundationReading(
   inputs: FoundationInputs,
+  options: FoundationGenerationOptions = {},
 ): Promise<FoundationGenerationResult> {
+  const { requestTimeoutMs } = options;
   const userPrompt = buildFoundationUserPrompt(inputs);
   const tool = buildFoundationTool();
   const attempts: FoundationAttempt[] = [];
@@ -241,6 +268,7 @@ export async function generateFoundationReading(
     FOUNDATION_SYSTEM_PROMPT,
     userPrompt,
     tool,
+    requestTimeoutMs,
   );
   let audit = auditFoundationSections(sections);
   let retried = false;
@@ -300,6 +328,7 @@ export async function generateFoundationReading(
       FOUNDATION_SYSTEM_PROMPT,
       retryPrompt,
       tool,
+      requestTimeoutMs,
     );
     audit = auditFoundationSections(sections);
     retried = true;

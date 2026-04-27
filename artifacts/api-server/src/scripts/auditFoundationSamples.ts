@@ -584,25 +584,41 @@ type GenerationOutcome =
     }
   | { kind: "error"; summary: SummaryRow; message: string };
 
+/**
+ * Per-request timeout the audit script asks the Anthropic SDK to apply,
+ * overriding its 10-minute default. With three sample profiles in flight
+ * on the same key the first attempt of any one call can run well past
+ * 10 minutes under contention — a previous live re-run lost the
+ * `iris-london-untimed` profile to a default-timeout `Request timed out`
+ * exactly that way (Task #44). 20 minutes is generous enough to absorb
+ * the parallel-contention slowdown without masking a genuinely stuck
+ * request. Production paths leave this option unset and so keep the
+ * SDK's 10-minute ceiling.
+ */
+const AUDIT_REQUEST_TIMEOUT_MS = 20 * 60 * 1000;
+
 async function generateForSpec(
   spec: SampleProfileSpec,
 ): Promise<GenerationOutcome> {
   const profile = specToProfile(spec);
   const insights = computeInsightsForProfile(profile);
   try {
-    const result = await generateFoundationReading({
-      dailyName: profile.dailyName,
-      birthDate: profile.birthDate,
-      birthHasTime: profile.birthHasTime,
-      birthTime: profile.birthTime,
-      birthLocationName: profile.birthLocationName,
-      chart: insights.chart,
-      numerology: insights.numerology,
-      hd: insights.humanDesign,
-      vedic: insights.vedic,
-      jungian: insights.jungian,
-      nowUtc: new Date(),
-    });
+    const result = await generateFoundationReading(
+      {
+        dailyName: profile.dailyName,
+        birthDate: profile.birthDate,
+        birthHasTime: profile.birthHasTime,
+        birthTime: profile.birthTime,
+        birthLocationName: profile.birthLocationName,
+        chart: insights.chart,
+        numerology: insights.numerology,
+        hd: insights.humanDesign,
+        vedic: insights.vedic,
+        jungian: insights.jungian,
+        nowUtc: new Date(),
+      },
+      { requestTimeoutMs: AUDIT_REQUEST_TIMEOUT_MS },
+    );
     const record: SampleAuditResult = {
       slug: spec.slug,
       description: spec.description,
