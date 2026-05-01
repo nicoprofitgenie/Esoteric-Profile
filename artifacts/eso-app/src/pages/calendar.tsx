@@ -130,9 +130,37 @@ function CellVitalityIcon({
   return null;
 }
 
-// Directional moon disc via SVG two-arc terminator. Waxing fills from
-// the right; waning fills from the left.
-function MoonGlyph({
+// Directional moon disc. Cardinals (New, Full, First/Last Quarter) are
+// rendered as deterministic shapes; intermediate phases use a two-arc
+// terminator so the lit/dark split bulges toward the correct side.
+const MOON_DARK = "rgb(15 23 42 / 0.9)";
+const MOON_LIT = "rgb(248 250 252 / 0.85)";
+const MOON_STROKE = "rgb(120 113 108 / 0.5)";
+
+export type MoonPhaseKind =
+  | "new"
+  | "waxing-crescent"
+  | "first-quarter"
+  | "waxing-gibbous"
+  | "full"
+  | "waning-gibbous"
+  | "last-quarter"
+  | "waning-crescent";
+
+export function classifyPhase(angle: number): MoonPhaseKind {
+  const phi = ((angle % 360) + 360) % 360;
+  const TOL = 1;
+  if (phi < TOL || phi >= 360 - TOL) return "new";
+  if (Math.abs(phi - 180) < TOL) return "full";
+  if (Math.abs(phi - 90) < TOL) return "first-quarter";
+  if (Math.abs(phi - 270) < TOL) return "last-quarter";
+  if (phi < 90) return "waxing-crescent";
+  if (phi < 180) return "waxing-gibbous";
+  if (phi < 270) return "waning-gibbous";
+  return "waning-crescent";
+}
+
+export function MoonGlyph({
   angle,
   size = 16,
   className,
@@ -143,11 +171,30 @@ function MoonGlyph({
 }) {
   const r = 14;
   const phi = ((angle % 360) + 360) % 360;
-  const phiRad = (phi * Math.PI) / 180;
-  const xRadius = Math.abs(r * Math.cos(phiRad));
-  const outerSweep = phi <= 180 ? 1 : 0;
-  const innerSweep = phi > 90 && phi < 270 ? 1 : 0;
-  const d = `M16,2 a${r},${r} 0 0,${outerSweep} 0,${2 * r} a${xRadius},${r} 0 0,${innerSweep} 0,-${2 * r} z`;
+  const kind = classifyPhase(angle);
+
+  let lit: React.ReactNode = null;
+  if (kind === "new") {
+    lit = null;
+  } else if (kind === "full") {
+    lit = <circle cx="16" cy="16" r={r} fill={MOON_LIT} />;
+  } else if (kind === "first-quarter") {
+    // Right half lit.
+    lit = <path d={`M16,2 A${r},${r} 0 0 1 16,30 Z`} fill={MOON_LIT} />;
+  } else if (kind === "last-quarter") {
+    // Left half lit.
+    lit = <path d={`M16,2 A${r},${r} 0 0 0 16,30 Z`} fill={MOON_LIT} />;
+  } else {
+    // Crescent / gibbous via two-arc terminator. The outer arc traces
+    // the lit limb (right for waxing, left for waning); the inner
+    // ellipse arc forms the terminator.
+    const xRadius = Math.abs(r * Math.cos((phi * Math.PI) / 180));
+    const outerSweep = phi < 180 ? 1 : 0;
+    const innerSweep = phi > 90 && phi < 270 ? 1 : 0;
+    const d = `M16,2 a${r},${r} 0 0,${outerSweep} 0,${2 * r} a${xRadius},${r} 0 0,${innerSweep} 0,-${2 * r} z`;
+    lit = <path d={d} fill={MOON_LIT} />;
+  }
+
   return (
     <svg
       width={size}
@@ -155,16 +202,17 @@ function MoonGlyph({
       viewBox="0 0 32 32"
       className={className}
       aria-hidden="true"
+      data-phase={kind}
     >
       <circle
         cx="16"
         cy="16"
-        r="14"
-        fill="rgb(15 23 42 / 0.9)"
-        stroke="rgb(120 113 108 / 0.5)"
+        r={r}
+        fill={MOON_DARK}
+        stroke={MOON_STROKE}
         strokeWidth="1"
       />
-      <path d={d} fill="rgb(248 250 252 / 0.85)" />
+      {lit}
     </svg>
   );
 }
