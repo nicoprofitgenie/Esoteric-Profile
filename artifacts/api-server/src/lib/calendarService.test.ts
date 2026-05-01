@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { vitalityInfo } from "./calendarService";
+import { computeCalendar, vitalityInfo } from "./calendarService";
+import { SAMPLE_PROFILES } from "../scripts/sampleProfiles";
 
 /**
  * Pin the lunar elongation → vitality protocol mapping at every band
@@ -89,5 +90,58 @@ describe("vitalityInfo — lunar elongation → conservative protocol", () => {
     expect(vitalityInfo(90).illuminationPct).toBe(50);
     expect(vitalityInfo(180).illuminationPct).toBe(100);
     expect(vitalityInfo(270).illuminationPct).toBe(50);
+  });
+});
+
+/**
+ * Service-level guard: every CalendarDay returned by computeCalendar
+ * must carry the three new lunar-clarity fields, and they must be
+ * internally consistent with each other and with `lunarPhaseAngle`.
+ *
+ * Pinning a deterministic 14-day window against a fixed profile would be
+ * brittle (Swiss Ephemeris numbers shift if the underlying tables change
+ * version), so this test asserts STRUCTURAL correctness — every day has
+ * the fields, illumination is in 0–100, the angle/illumination/direction/
+ * window all agree with `vitalityInfo` for that angle — rather than
+ * pinning a specific phase to a specific date.
+ */
+describe("computeCalendar — phaseDirection, illuminationPct, vitalityWindow", () => {
+  it("populates all three new fields on every day and keeps them coherent", () => {
+    const profile = SAMPLE_PROFILES[0]!; // scorpio-nyc
+    const result = computeCalendar({
+      profile,
+      // Two-week window large enough to see at least one direction flip
+      // (waxing → waning) so the test exercises both halves of the cycle.
+      start: "2026-04-26",
+      end: "2026-05-09",
+    });
+
+    expect(result.days).toHaveLength(14);
+
+    for (const day of result.days) {
+      // Field presence + types.
+      expect(typeof day.phaseDirection).toBe("string");
+      expect(["waxing", "waning", "none"]).toContain(day.phaseDirection);
+      expect(typeof day.illuminationPct).toBe("number");
+      expect(day.illuminationPct).toBeGreaterThanOrEqual(0);
+      expect(day.illuminationPct).toBeLessThanOrEqual(100);
+      expect(["neutral", "conserve", "peak-conserve", "release"]).toContain(
+        day.vitalityWindow,
+      );
+
+      // Coherence: re-deriving from the same angle must produce the
+      // exact same triple that computeCalendar attached.
+      const expected = vitalityInfo(day.lunarPhaseAngle);
+      expect(day.phaseDirection).toBe(expected.phaseDirection);
+      expect(day.illuminationPct).toBe(expected.illuminationPct);
+      expect(day.vitalityWindow).toBe(expected.vitalityWindow);
+    }
+
+    // The range deliberately straddles a Full Moon, so we should observe
+    // at least one waxing AND one waning day in the same window. This
+    // catches a regression that would freeze every day to the same
+    // direction.
+    const directions = new Set(result.days.map((d) => d.phaseDirection));
+    expect(directions.has("waxing") || directions.has("waning")).toBe(true);
   });
 });

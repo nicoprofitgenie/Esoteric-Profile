@@ -35,6 +35,8 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Sparkles,
+  Droplet,
+  Flame,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -106,6 +108,40 @@ const VITALITY_BADGE: Record<CalendarDay["vitalityWindow"], string> = {
   "peak-conserve": "bg-amber-400/25 text-amber-200 border-amber-400/40",
   release: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
 };
+
+/**
+ * Cell-level vitality indicator. Per the v1 spec, the cell badge is a
+ * tiny icon — droplet for "conserve", flame for "peak-conserve" — and
+ * is intentionally absent for "release" and "neutral" so the surface
+ * stays visually quiet on the days that don't need a hold reminder.
+ */
+function CellVitalityIcon({
+  window,
+}: {
+  window: CalendarDay["vitalityWindow"];
+}) {
+  if (window === "conserve") {
+    return (
+      <div
+        className="w-5 h-5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center justify-center"
+        title="Vitality: Conserve"
+      >
+        <Droplet size={11} />
+      </div>
+    );
+  }
+  if (window === "peak-conserve") {
+    return (
+      <div
+        className="w-5 h-5 rounded bg-amber-400/25 text-amber-100 border border-amber-400/40 flex items-center justify-center"
+        title="Vitality: Peak Conserve"
+      >
+        <Flame size={11} />
+      </div>
+    );
+  }
+  return null;
+}
 
 /**
  * Render the moon as a directional disc rather than an opacity-filled
@@ -411,6 +447,23 @@ export default function CalendarPage() {
           </div>
         </div>
 
+        {/*
+          Week view has the room to surface the phase NAME and illumination
+          right on the cell — the spec calls this out as part of solving
+          the lunar-clarity problem. Month view is intentionally quieter
+          because the cells are roughly half the height and the body is
+          dominated by marker icons; the dialog header still shows the
+          phase/illumination there.
+        */}
+        {view === "week" && (
+          <div className="mt-1.5 z-10 relative text-[10px] leading-tight text-muted-foreground">
+            <div className="text-foreground/80 truncate" title={day.lunarPhase}>
+              {day.lunarPhase}
+            </div>
+            <div className="tabular-nums">{day.illuminationPct}% lit</div>
+          </div>
+        )}
+
         <div className="absolute bottom-3 right-3 w-8 h-8 rounded-full border border-border flex items-center justify-center bg-background/50 backdrop-blur-sm z-10">
           <span className="text-[10px] font-medium text-foreground">
             {day.dailyScore}
@@ -418,14 +471,7 @@ export default function CalendarPage() {
         </div>
 
         <div className="absolute bottom-3 left-3 flex flex-wrap gap-1 z-10 max-w-[60%]">
-          {vitalityEnabled && day.vitalityWindow !== "neutral" && (
-            <div
-              className={`px-1.5 h-5 rounded border text-[9px] font-medium tracking-wide flex items-center ${VITALITY_BADGE[day.vitalityWindow]}`}
-              title={`Vitality: ${VITALITY_LABEL[day.vitalityWindow]}`}
-            >
-              {VITALITY_LABEL[day.vitalityWindow]}
-            </div>
-          )}
+          {vitalityEnabled && <CellVitalityIcon window={day.vitalityWindow} />}
           {day.sacredWindows.length > 0 && (
             <div
               className="w-5 h-5 rounded bg-primary/20 text-primary flex items-center justify-center text-[10px] font-bold"
@@ -486,8 +532,12 @@ export default function CalendarPage() {
           <TableRow>
             <TableHead className="w-[140px]">Date</TableHead>
             <TableHead>Moon</TableHead>
+            <TableHead>Direction</TableHead>
             <TableHead className="hidden sm:table-cell">Sign</TableHead>
             {vitalityEnabled && <TableHead>Vitality</TableHead>}
+            <TableHead className="hidden lg:table-cell">
+              Sacred Windows
+            </TableHead>
             <TableHead className="hidden md:table-cell">Markers</TableHead>
             <TableHead className="text-right">Score</TableHead>
           </TableRow>
@@ -497,6 +547,18 @@ export default function CalendarPage() {
             const dateStr = format(date, "yyyy-MM-dd");
             const day = dayMap.get(dateStr);
             const isToday = dateStr === format(new Date(), "yyyy-MM-dd");
+            // Truncate sacred-window names so the column stays one row tall
+            // even on days with several windows. The day-detail dialog
+            // keeps the full names.
+            const sacredNames =
+              day?.sacredWindows
+                .map((w) => w.name)
+                .filter(Boolean)
+                .join(", ") ?? "";
+            const sacredNamesTrunc =
+              sacredNames.length > 60
+                ? `${sacredNames.slice(0, 57)}…`
+                : sacredNames;
             return (
               <TableRow
                 key={dateStr}
@@ -521,16 +583,27 @@ export default function CalendarPage() {
                   {day ? (
                     <div className="flex items-center gap-2">
                       <MoonGlyph angle={day.lunarPhaseAngle} size={14} />
-                      <DirectionArrow
-                        direction={day.phaseDirection}
-                        className="text-muted-foreground"
-                      />
                       <span className="text-sm">
                         {day.lunarPhase}{" "}
                         <span className="text-muted-foreground tabular-nums">
                           ({day.illuminationPct}%)
                         </span>
                       </span>
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </TableCell>
+                <TableCell>
+                  {day ? (
+                    <div className="flex items-center gap-1.5 text-sm capitalize text-muted-foreground">
+                      <DirectionArrow
+                        direction={day.phaseDirection}
+                        className="text-muted-foreground"
+                      />
+                      {day.phaseDirection === "none"
+                        ? "—"
+                        : day.phaseDirection}
                     </div>
                   ) : (
                     <span className="text-muted-foreground">—</span>
@@ -550,21 +623,52 @@ export default function CalendarPage() {
                     )}
                   </TableCell>
                 )}
-                <TableCell className="hidden md:table-cell">
-                  <div className="flex flex-wrap gap-1">
-                    {day?.sacredWindows.length ? (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary">
+                <TableCell className="hidden lg:table-cell text-xs text-muted-foreground max-w-[260px]">
+                  {day?.sacredWindows.length ? (
+                    <div className="flex flex-col">
+                      <span className="text-primary text-[11px] font-medium">
                         ★ {day.sacredWindows.length}
                       </span>
-                    ) : null}
+                      <span className="truncate" title={sacredNames}>
+                        {sacredNamesTrunc}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground/50">—</span>
+                  )}
+                </TableCell>
+                <TableCell className="hidden md:table-cell">
+                  <div className="flex flex-wrap gap-1 items-center">
                     {day?.eclipseWindow && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300">
+                      <span
+                        className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300"
+                        title="Eclipse window"
+                      >
                         Eclipse
                       </span>
                     )}
                     {day?.mercuryRetrograde && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
+                      <span
+                        className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300"
+                        title="Mercury Retrograde"
+                      >
                         ℞
+                      </span>
+                    )}
+                    {day?.birthEcho && (
+                      <span
+                        className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300"
+                        title={day.birthEcho}
+                      >
+                        <RotateCcw size={10} /> Echo
+                      </span>
+                    )}
+                    {day?.compoundHarmonic && (
+                      <span
+                        className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300"
+                        title={day.compoundHarmonic}
+                      >
+                        <Hash size={10} /> Harmonic
                       </span>
                     )}
                   </div>
