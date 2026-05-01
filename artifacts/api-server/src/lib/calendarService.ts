@@ -55,26 +55,8 @@ function lunarPhaseInfo(sun: number, moon: number) {
   return { angle, name };
 }
 
-/**
- * Conservative Taoist/Tantric vitality protocol mapped from the elongation
- * angle (Sun→Moon, 0–360°). Used by the Calendar UI to colour cells and to
- * surface a one-line recommendation in the day-detail dialog when the user
- * has opted into vitality guidance.
- *
- * - Waxing half (0–180°):
- *   - 0–22.5° (New cusp)            → neutral, direction `none`
- *   - 22.5–90° (Waxing Crescent)    → neutral, `waxing`
- *   - 90–157.5° (First Q / Wax Gib) → conserve, `waxing`
- *   - 157.5–202.5° (Full Moon ±)    → peak-conserve, direction `none`
- * - Waning half (180–360°):
- *   - 202.5–270° (Wan Gib / Last Q) → release, `waning`
- *   - 270–337.5° (Waning Crescent)  → release, `waning`
- *   - 337.5–360° (New cusp)         → neutral, `none`
- *
- * Illumination is the standard fraction-of-disc-lit formula
- * `(1 - cos(angle)) / 2`, scaled to a 0–100 integer. New=0, quarters=50,
- * Full=100 — which is what users expect to see in a "% lit" column.
- */
+// Conservative Taoist/Tantric protocol from elongation angle (0–360°).
+// Bands are half-open at each cutoff. Illumination = round((1-cos a)/2 * 100).
 export function vitalityInfo(angle: number): {
   vitalityWindow: VitalityWindow;
   phaseDirection: PhaseDirection;

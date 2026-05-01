@@ -15,13 +15,8 @@ import type {
   ProfileEnvelope,
 } from "@workspace/api-client-react";
 
-/**
- * Wrap renders in a QueryClientProvider because CalendarPage now calls
- * `useQueryClient()` to invalidate the profile cache after the inline
- * vitality prompt is answered. Tests don't actually exercise the cache
- * — the api-client-react module is mocked — but the hook still needs a
- * provider in the tree, otherwise React throws synchronously.
- */
+// CalendarPage calls useQueryClient() (for profile-cache invalidation
+// after the inline vitality prompt), so renders need a QueryClient in scope.
 function render(ui: React.ReactElement): RenderResult {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -67,11 +62,8 @@ beforeEach(() => {
   mocks.upsertMutateAsync.mockClear();
 });
 
-/**
- * Build a calendar payload covering the week the page will actually render
- * for "today". This keeps the click-through test robust against the system
- * clock, instead of pinning the fixture to a single hard-coded week.
- */
+// Calendar payload for the week containing "today" — keeps tests robust
+// against the system clock rather than pinning to a fixed week.
 function buildCurrentWeekCalendar(): CalendarPayload {
   const start = startOfWeek(new Date(), { weekStartsOn: 0 });
   const baseDay = (date: string): CalendarDay => ({
@@ -113,13 +105,8 @@ function buildCurrentWeekCalendar(): CalendarPayload {
   };
 }
 
-/**
- * Build a 30-day calendar payload starting from today, used to exercise
- * the Table view (which is anchored to "next 30 days from today" rather
- * than the navigated currentDate). Each day carries a different vitality
- * band so the test can assert the column actually renders distinct
- * values.
- */
+// 30-day payload anchored to today, for Table-view tests. Each day uses
+// a distinct vitality band so the column can be asserted on directly.
 function buildNext30DaysCalendar(): CalendarPayload {
   const start = new Date();
   const days: CalendarDay[] = Array.from({ length: 30 }, (_, i) => {

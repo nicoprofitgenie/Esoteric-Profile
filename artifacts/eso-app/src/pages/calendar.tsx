@@ -32,8 +32,10 @@ import {
   Sun,
   Hash,
   RotateCcw,
-  ArrowUpRight,
-  ArrowDownRight,
+  ArrowRight,
+  ArrowLeft,
+  ArrowUp,
+  ArrowDown,
   Sparkles,
   Droplet,
   Flame,
@@ -74,12 +76,6 @@ function inferKind(windowName: string): SelectedWindow["kind"] {
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/**
- * Static, non-changing copy mapped from the canonical vitality bands.
- * Keeping the labels in one place means the day cell, dialog, and table
- * never drift out of sync — whenever a new band is added on the server,
- * the type system will force this map to be widened too.
- */
 const VITALITY_LABEL: Record<CalendarDay["vitalityWindow"], string> = {
   neutral: "Neutral",
   conserve: "Conserve",
@@ -97,11 +93,6 @@ const VITALITY_RECOMMENDATION: Record<CalendarDay["vitalityWindow"], string> = {
     "Release supported — the waning moon invites letting go, expression, and outward flow.",
 };
 
-/**
- * Tailwind colour classes per band. Kept simple and accessible: warm
- * amber tones for the "hold" half, cool emerald for the "release" half,
- * muted neutral for the off-protocol days.
- */
 const VITALITY_BADGE: Record<CalendarDay["vitalityWindow"], string> = {
   neutral: "bg-muted/40 text-muted-foreground border-border/50",
   conserve: "bg-amber-500/15 text-amber-300 border-amber-500/30",
@@ -109,12 +100,8 @@ const VITALITY_BADGE: Record<CalendarDay["vitalityWindow"], string> = {
   release: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
 };
 
-/**
- * Cell-level vitality indicator. Per the v1 spec, the cell badge is a
- * tiny icon — droplet for "conserve", flame for "peak-conserve" — and
- * is intentionally absent for "release" and "neutral" so the surface
- * stays visually quiet on the days that don't need a hold reminder.
- */
+// Droplet for "conserve", flame for "peak-conserve". Nothing for
+// "release"/"neutral" so the surface stays quiet on those days.
 function CellVitalityIcon({
   window,
 }: {
@@ -143,23 +130,8 @@ function CellVitalityIcon({
   return null;
 }
 
-/**
- * Render the moon as a directional disc rather than an opacity-filled
- * circle. The dark/lit split is computed from the elongation angle using
- * the standard SVG two-arc trick:
- *
- *   M (top) → outer arc (full half-circle on the lit side)
- *           → terminator arc (ellipse with x-radius |R·cos(angle)|)
- *
- * - phi ∈ [0,180]   → lit side is on the right (waxing)
- * - phi ∈ [180,360] → lit side is on the left  (waning)
- * - At 0/360 the second arc cancels the first → no fill (New Moon)
- * - At 180 both sweeps cooperate → full disc filled (Full Moon)
- *
- * This is unambiguous between, say, a Waxing Crescent and a Waning
- * Crescent — they bulge on opposite sides — which the previous
- * "fade-the-circle" widget could not represent.
- */
+// Directional moon disc via SVG two-arc terminator. Waxing fills from
+// the right; waning fills from the left.
 function MoonGlyph({
   angle,
   size = 16,
@@ -173,13 +145,7 @@ function MoonGlyph({
   const phi = ((angle % 360) + 360) % 360;
   const phiRad = (phi * Math.PI) / 180;
   const xRadius = Math.abs(r * Math.cos(phiRad));
-  // Outer half-circle direction: rightward (sweep=1) for waxing (phi<180),
-  // leftward (sweep=0) for waning. At phi exactly 180 either works — Full
-  // Moon collapses both halves into the full disc.
   const outerSweep = phi <= 180 ? 1 : 0;
-  // Terminator ellipse direction. Between 90° and 270° it bulges toward
-  // the dark side (gibbous → full → gibbous); outside that it bulges
-  // toward the lit side (crescent → new → crescent).
   const innerSweep = phi > 90 && phi < 270 ? 1 : 0;
   const d = `M16,2 a${r},${r} 0 0,${outerSweep} 0,${2 * r} a${xRadius},${r} 0 0,${innerSweep} 0,-${2 * r} z`;
   return (
@@ -211,7 +177,8 @@ function DirectionArrow({
   className?: string;
 }) {
   if (direction === "none") return null;
-  const Icon = direction === "waxing" ? ArrowUpRight : ArrowDownRight;
+  // Pure horizontal: → for waxing (growing), ← for waning (shrinking).
+  const Icon = direction === "waxing" ? ArrowRight : ArrowLeft;
   return (
     <Icon
       size={12}
@@ -225,6 +192,10 @@ export default function CalendarPage() {
   const queryClient = useQueryClient();
   const [currentDate, setCurrentDate] = useState(new Date());
   const [view, setView] = useState<View>("week");
+  const [tableSort, setTableSort] = useState<{
+    key: "date" | "score";
+    dir: "asc" | "desc";
+  }>({ key: "date", dir: "asc" });
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [selectedWindow, setSelectedWindow] = useState<SelectedWindow | null>(
     null,
@@ -447,14 +418,7 @@ export default function CalendarPage() {
           </div>
         </div>
 
-        {/*
-          Week view has the room to surface the phase NAME and illumination
-          right on the cell — the spec calls this out as part of solving
-          the lunar-clarity problem. Month view is intentionally quieter
-          because the cells are roughly half the height and the body is
-          dominated by marker icons; the dialog header still shows the
-          phase/illumination there.
-        */}
+        {/* Phase name + illumination only in week view; month cells are too small. */}
         {view === "week" && (
           <div className="mt-1.5 z-10 relative text-[10px] leading-tight text-muted-foreground">
             <div className="text-foreground/80 truncate" title={day.lunarPhase}>
@@ -525,12 +489,49 @@ export default function CalendarPage() {
     );
   };
 
-  const renderTableView = () => (
+  const renderTableView = () => {
+    const toggleSort = (key: "date" | "score") => {
+      setTableSort((prev) =>
+        prev.key === key
+          ? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
+          : { key, dir: key === "date" ? "asc" : "desc" },
+      );
+    };
+    const sortedDates = [...gridDates].sort((a, b) => {
+      if (tableSort.key === "date") {
+        const cmp = a.getTime() - b.getTime();
+        return tableSort.dir === "asc" ? cmp : -cmp;
+      }
+      // Score: missing days sort last regardless of direction.
+      const sa = dayMap.get(format(a, "yyyy-MM-dd"))?.dailyScore;
+      const sb = dayMap.get(format(b, "yyyy-MM-dd"))?.dailyScore;
+      if (sa == null && sb == null) return 0;
+      if (sa == null) return 1;
+      if (sb == null) return -1;
+      const cmp = sa - sb;
+      return tableSort.dir === "asc" ? cmp : -cmp;
+    });
+    const SortIcon = ({ active }: { active: boolean }) =>
+      !active ? null : tableSort.dir === "asc" ? (
+        <ArrowUp size={11} className="inline ml-1" />
+      ) : (
+        <ArrowDown size={11} className="inline ml-1" />
+      );
+    return (
     <div className="rounded-xl border border-border/60 overflow-hidden">
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className="w-[140px]">Date</TableHead>
+            <TableHead className="w-[140px]">
+              <button
+                type="button"
+                className="hover:text-foreground"
+                onClick={() => toggleSort("date")}
+              >
+                Date
+                <SortIcon active={tableSort.key === "date"} />
+              </button>
+            </TableHead>
             <TableHead>Moon</TableHead>
             <TableHead>Direction</TableHead>
             <TableHead className="hidden sm:table-cell">Sign</TableHead>
@@ -539,17 +540,23 @@ export default function CalendarPage() {
               Sacred Windows
             </TableHead>
             <TableHead className="hidden md:table-cell">Markers</TableHead>
-            <TableHead className="text-right">Score</TableHead>
+            <TableHead className="text-right">
+              <button
+                type="button"
+                className="hover:text-foreground"
+                onClick={() => toggleSort("score")}
+              >
+                Score
+                <SortIcon active={tableSort.key === "score"} />
+              </button>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {gridDates.map((date) => {
+          {sortedDates.map((date) => {
             const dateStr = format(date, "yyyy-MM-dd");
             const day = dayMap.get(dateStr);
             const isToday = dateStr === format(new Date(), "yyyy-MM-dd");
-            // Truncate sacred-window names so the column stays one row tall
-            // even on days with several windows. The day-detail dialog
-            // keeps the full names.
             const sacredNames =
               day?.sacredWindows
                 .map((w) => w.name)
@@ -682,7 +689,8 @@ export default function CalendarPage() {
         </TableBody>
       </Table>
     </div>
-  );
+    );
+  };
 
   return (
     <div className="space-y-8 animate-in fade-in duration-1000 pb-20">

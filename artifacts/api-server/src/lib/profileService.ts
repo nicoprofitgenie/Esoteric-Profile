@@ -23,21 +23,8 @@ export interface UpsertInput {
   birthLon: number;
   birthTimezone: string;
   birthLocationName: string;
-  /**
-   * Tri-state vitality preference. The three input states map as
-   * follows, and this contract is mirrored in the OpenAPI description
-   * for `UpsertProfileBody.vitalityGuidanceEnabled`:
-   *
-   *   - `undefined` → preserve the existing column value. Used by the
-   *                   legacy PUT path that doesn't know about this
-   *                   field, and by partial-update flows in general.
-   *   - `boolean`   → write the explicit answer (true = opted in,
-   *                   false = opted out).
-   *   - `null`      → reset to "never asked"; the inline calendar
-   *                   prompt will re-appear on next page load.
-   *                   No first-party client sends this today; it's
-   *                   wired up for admin / test flows.
-   */
+  // Tri-state: undefined = preserve, boolean = write, null = reset to "never asked".
+  // Mirrored in the OpenAPI description for UpsertProfileBody.vitalityGuidanceEnabled.
   vitalityGuidanceEnabled?: boolean | null;
 }
 
