@@ -91,6 +91,14 @@ router.put("/me/profile", requireAuth, async (req, res) => {
     birthLon: parsed.data.birthLon,
     birthTimezone: parsed.data.birthTimezone,
     birthLocationName: parsed.data.birthLocationName,
+    // Pass through only when the client explicitly sent the field; an
+    // omitted field preserves the existing value rather than clobbering
+    // it to NULL. The Zod schema (re-extended generated body) accepts
+    // boolean | null | undefined here.
+    vitalityGuidanceEnabled:
+      "vitalityGuidanceEnabled" in parsed.data
+        ? (parsed.data.vitalityGuidanceEnabled ?? null)
+        : undefined,
   });
   res.json({ profile: profileToPayload(updated) });
 });

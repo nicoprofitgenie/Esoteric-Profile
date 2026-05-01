@@ -5,12 +5,30 @@
  * API specification for the Eso App esoteric profile and daily resonance service.
  * OpenAPI spec version: 0.1.0
  */
+import type { CalendarDayPhaseDirection } from "./calendarDayPhaseDirection";
+import type { CalendarDayVitalityWindow } from "./calendarDayVitalityWindow";
 import type { SacredWindow } from "./sacredWindow";
 
 export interface CalendarDay {
   date: string;
   lunarPhase: string;
   lunarPhaseAngle: number;
+  /** "waxing" while the moon is growing (Sun→Full),
+"waning" while it is shrinking (Full→Sun),
+"none" at the New / Full cusps where the visual is symmetric.
+ */
+  phaseDirection: CalendarDayPhaseDirection;
+  /** Apparent disc illumination as 0–100, derived from
+(1 - cos(angle)) / 2. New=0, Full=100, quarters=50.
+ */
+  illuminationPct: number;
+  /** Conservative Taoist/Tantric lunar vitality protocol mapped from
+the Sun-Moon angle. "neutral" elsewhere; "conserve" from First
+Quarter through Waxing Gibbous (waxing half); "peak-conserve"
+in the Full Moon ±~3.75 day window; "release" across the
+waning half (Full→Last Quarter→New).
+ */
+  vitalityWindow: CalendarDayVitalityWindow;
   moonSign: string;
   mercuryRetrograde: boolean;
   eclipseWindow: boolean;

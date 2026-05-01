@@ -4,7 +4,17 @@ import { computeChartHash } from "../lib/chartHash";
 
 type SyntheticInput = Omit<
   Profile,
-  "id" | "clerkUserId" | "chartHash" | "createdAt" | "updatedAt" | "onboardingCompleted" | "legalName"
+  | "id"
+  | "clerkUserId"
+  | "chartHash"
+  | "createdAt"
+  | "updatedAt"
+  | "onboardingCompleted"
+  | "legalName"
+  // The vitality preference is server-side state set during onboarding;
+  // these synthetic profiles default to "never asked" (null) so the
+  // sample fixtures don't have to specify it inline.
+  | "vitalityGuidanceEnabled"
 >;
 
 function makeProfile(label: string, input: SyntheticInput): Profile {
@@ -14,6 +24,7 @@ function makeProfile(label: string, input: SyntheticInput): Profile {
     clerkUserId: `sample_${label}`,
     legalName: null,
     onboardingCompleted: true,
+    vitalityGuidanceEnabled: null,
     createdAt: now,
     updatedAt: now,
     chartHash: computeChartHash({

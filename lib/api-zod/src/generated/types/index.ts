@@ -13,6 +13,8 @@ export * from "./astrologyData";
 export * from "./badRequestResponse";
 export * from "./bodyPosition";
 export * from "./calendarDay";
+export * from "./calendarDayPhaseDirection";
+export * from "./calendarDayVitalityWindow";
 export * from "./calendarPayload";
 export * from "./dailyComponents";
 export * from "./dailyFactors";

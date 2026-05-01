@@ -17,4 +17,19 @@ export interface UpsertProfileBody {
   birthLon: number;
   birthTimezone: string;
   birthLocationName: string;
+  /**
+   * Optional, tri-state. The Calendar's Vitality opt-in answer.
+Behavior on PUT:
+  - field OMITTED  → server preserves the existing value
+    (use this for partial-update flows that don't know about
+    the field).
+  - TRUE / FALSE   → writes the chosen state.
+  - NULL           → resets the column to "never asked",
+    which causes the inline calendar prompt to re-appear.
+All current first-party clients (onboarding, inline prompt)
+send TRUE or FALSE; NULL is reserved for admin/test flows.
+
+   * @nullable
+   */
+  vitalityGuidanceEnabled?: boolean | null;
 }

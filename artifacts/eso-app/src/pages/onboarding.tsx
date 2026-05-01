@@ -12,6 +12,7 @@ import {
   MapPin,
   Sparkles,
   Layers,
+  MoonStar,
 } from "lucide-react";
 import {
   useUpsertMyProfile,
@@ -49,6 +50,10 @@ const onboardingSchema = z
     birthLat: z.number().min(-90).max(90),
     birthLon: z.number().min(-180).max(180),
     birthTimezone: z.string().min(1, "Please select a birth location."),
+    // Defaulted to true so users who tap Continue without explicitly
+    // toggling get the conservative protocol surface (which they can
+    // always disable later from the in-Calendar prompt).
+    vitalityGuidanceEnabled: z.boolean().default(true),
   })
   .superRefine((val, ctx) => {
     if (val.birthHasTime) {
@@ -66,9 +71,13 @@ const onboardingSchema = z
 
 type OnboardingFormValues = z.infer<typeof onboardingSchema>;
 
-const TOTAL_INPUT_STEPS = 5; // welcome + date + time + location + name
-const REVEAL_STEP = 6;
-const GENERATING_STEP = 7;
+// 6 input steps: welcome + date + time + location + name + energy-practice.
+// The numeric step indices for downstream branches shift accordingly so the
+// reveal screen stays the second-to-last step and "generating" is last.
+const TOTAL_INPUT_STEPS = 6;
+const ENERGY_PRACTICE_STEP = 6;
+const REVEAL_STEP = 7;
+const GENERATING_STEP = 8;
 
 export default function Onboarding() {
   const [, setLocation] = useLocation();
@@ -107,6 +116,7 @@ export default function Onboarding() {
       birthLat: 0,
       birthLon: 0,
       birthTimezone: "",
+      vitalityGuidanceEnabled: true,
     },
   });
 
@@ -511,7 +521,78 @@ export default function Onboarding() {
               </div>
             )}
 
-            {/* Step 6: Three layers teaching → Big Three reveal */}
+            {/* Step 6: Energy practice — vitality / lunar conservation opt-in */}
+            {step === ENERGY_PRACTICE_STEP && (
+              <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
+                <div className="text-center space-y-4">
+                  <div className="w-16 h-16 mx-auto rounded-full border border-primary/30 flex items-center justify-center bg-primary/5">
+                    <MoonStar className="text-primary" size={24} />
+                  </div>
+                  <h2 className="text-3xl font-serif">Energy practice</h2>
+                </div>
+                <div className="space-y-4 text-muted-foreground font-light leading-relaxed">
+                  <p>
+                    Across Taoist and Tantric lineages, the lunar cycle is read
+                    as a tide of vitality. The waxing half of the month
+                    (First Quarter through Full Moon) is when the body is
+                    invited to <em>gather and store</em>; the waning half (Full
+                    Moon through New) is when it can <em>spend and release</em>{" "}
+                    without depletion.
+                  </p>
+                  <p>
+                    If you turn this on, your Calendar will mark each day as{" "}
+                    <span className="text-foreground">Conserve</span>,{" "}
+                    <span className="text-foreground">Release</span>, or{" "}
+                    <span className="text-foreground">Neutral</span>, with
+                    Full-Moon days flagged as the peak conservation window. No
+                    other behaviour changes — your Resonance score and sacred
+                    windows stay exactly the same.
+                  </p>
+                </div>
+                <FormField
+                  control={form.control}
+                  name="vitalityGuidanceEnabled"
+                  render={({ field }) => (
+                    <FormItem className="flex flex-row items-center justify-between rounded-lg border border-border bg-card p-4">
+                      <div className="space-y-0.5">
+                        <FormLabel className="text-base font-medium">
+                          Show vitality guidance on my calendar?
+                        </FormLabel>
+                        <p className="text-xs text-muted-foreground font-light">
+                          You can change this later from the Calendar.
+                        </p>
+                      </div>
+                      <FormControl>
+                        <Switch
+                          checked={field.value}
+                          onCheckedChange={field.onChange}
+                          aria-label="Show vitality guidance on my calendar?"
+                        />
+                      </FormControl>
+                    </FormItem>
+                  )}
+                />
+                <div className="flex justify-between pt-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={prevStep}
+                    className="gap-2 text-muted-foreground"
+                  >
+                    <ArrowLeft size={16} /> Back
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => nextStep()}
+                    className="gap-2"
+                  >
+                    Continue <ArrowRight size={16} />
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* Step 7: Three layers teaching → Big Three reveal */}
             {step === REVEAL_STEP && (
               <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-700">
                 <div className="text-center space-y-4">

@@ -20,6 +20,10 @@ export const mockProfile: Profile = {
   birthLocationName: "New York, USA",
   onboardingCompleted: true,
   chartHash: "abc123",
+  // Default to "opted in" so signed-in pages render the Vitality column
+  // without forcing every smoke test to opt in by hand. Tests that need
+  // the null/never-asked path override the profile envelope locally.
+  vitalityGuidanceEnabled: true,
 };
 
 export const mockProfileEnvelope: ProfileEnvelope = {
@@ -200,6 +204,12 @@ const baseDay = (date: string): CalendarDay => ({
   date,
   lunarPhase: "Waxing Gibbous",
   lunarPhaseAngle: 210,
+  // Angle 210 lives in the waning half on the canonical mapping; matching
+  // the API's vitality classification keeps fixture data internally
+  // consistent so tests don't accidentally exercise an "impossible" cell.
+  phaseDirection: "waning",
+  illuminationPct: 75,
+  vitalityWindow: "release",
   moonSign: "Cancer",
   mercuryRetrograde: false,
   eclipseWindow: false,

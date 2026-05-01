@@ -3,9 +3,13 @@ import {
   useGetMyCalendar,
   useGetMyCalendarWindow,
   getGetMyCalendarWindowQueryKey,
+  useGetMyProfile,
+  useUpsertMyProfile,
+  getGetMyProfileQueryKey,
   type CalendarDay,
   type SacredWindow,
 } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   format,
   addDays,
@@ -28,6 +32,9 @@ import {
   Sun,
   Hash,
   RotateCcw,
+  ArrowUpRight,
+  ArrowDownRight,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,8 +44,16 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
-type View = "week" | "month";
+type View = "week" | "month" | "table";
 
 type SelectedWindow = {
   date: string;
@@ -57,13 +72,166 @@ function inferKind(windowName: string): SelectedWindow["kind"] {
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+/**
+ * Static, non-changing copy mapped from the canonical vitality bands.
+ * Keeping the labels in one place means the day cell, dialog, and table
+ * never drift out of sync — whenever a new band is added on the server,
+ * the type system will force this map to be widened too.
+ */
+const VITALITY_LABEL: Record<CalendarDay["vitalityWindow"], string> = {
+  neutral: "Neutral",
+  conserve: "Conserve",
+  "peak-conserve": "Peak Conserve",
+  release: "Release",
+};
+
+const VITALITY_RECOMMENDATION: Record<CalendarDay["vitalityWindow"], string> = {
+  neutral: "Free flow — no special vitality guidance for today.",
+  conserve:
+    "Conserve vitality — the moon is gathering. Favour stillness, depth, and inward practice.",
+  "peak-conserve":
+    "Peak conservation window — the Full Moon is at its tide. Hold inward; avoid over-spending energy.",
+  release:
+    "Release supported — the waning moon invites letting go, expression, and outward flow.",
+};
+
+/**
+ * Tailwind colour classes per band. Kept simple and accessible: warm
+ * amber tones for the "hold" half, cool emerald for the "release" half,
+ * muted neutral for the off-protocol days.
+ */
+const VITALITY_BADGE: Record<CalendarDay["vitalityWindow"], string> = {
+  neutral: "bg-muted/40 text-muted-foreground border-border/50",
+  conserve: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+  "peak-conserve": "bg-amber-400/25 text-amber-200 border-amber-400/40",
+  release: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+};
+
+/**
+ * Render the moon as a directional disc rather than an opacity-filled
+ * circle. The dark/lit split is computed from the elongation angle using
+ * the standard SVG two-arc trick:
+ *
+ *   M (top) → outer arc (full half-circle on the lit side)
+ *           → terminator arc (ellipse with x-radius |R·cos(angle)|)
+ *
+ * - phi ∈ [0,180]   → lit side is on the right (waxing)
+ * - phi ∈ [180,360] → lit side is on the left  (waning)
+ * - At 0/360 the second arc cancels the first → no fill (New Moon)
+ * - At 180 both sweeps cooperate → full disc filled (Full Moon)
+ *
+ * This is unambiguous between, say, a Waxing Crescent and a Waning
+ * Crescent — they bulge on opposite sides — which the previous
+ * "fade-the-circle" widget could not represent.
+ */
+function MoonGlyph({
+  angle,
+  size = 16,
+  className,
+}: {
+  angle: number;
+  size?: number;
+  className?: string;
+}) {
+  const r = 14;
+  const phi = ((angle % 360) + 360) % 360;
+  const phiRad = (phi * Math.PI) / 180;
+  const xRadius = Math.abs(r * Math.cos(phiRad));
+  // Outer half-circle direction: rightward (sweep=1) for waxing (phi<180),
+  // leftward (sweep=0) for waning. At phi exactly 180 either works — Full
+  // Moon collapses both halves into the full disc.
+  const outerSweep = phi <= 180 ? 1 : 0;
+  // Terminator ellipse direction. Between 90° and 270° it bulges toward
+  // the dark side (gibbous → full → gibbous); outside that it bulges
+  // toward the lit side (crescent → new → crescent).
+  const innerSweep = phi > 90 && phi < 270 ? 1 : 0;
+  const d = `M16,2 a${r},${r} 0 0,${outerSweep} 0,${2 * r} a${xRadius},${r} 0 0,${innerSweep} 0,-${2 * r} z`;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle
+        cx="16"
+        cy="16"
+        r="14"
+        fill="rgb(15 23 42 / 0.9)"
+        stroke="rgb(120 113 108 / 0.5)"
+        strokeWidth="1"
+      />
+      <path d={d} fill="rgb(248 250 252 / 0.85)" />
+    </svg>
+  );
+}
+
+function DirectionArrow({
+  direction,
+  className,
+}: {
+  direction: CalendarDay["phaseDirection"];
+  className?: string;
+}) {
+  if (direction === "none") return null;
+  const Icon = direction === "waxing" ? ArrowUpRight : ArrowDownRight;
+  return (
+    <Icon
+      size={12}
+      className={className ?? "text-muted-foreground"}
+      aria-label={direction === "waxing" ? "Waxing" : "Waning"}
+    />
+  );
+}
+
 export default function CalendarPage() {
+  const queryClient = useQueryClient();
   const [currentDate, setCurrentDate] = useState(new Date());
   const [view, setView] = useState<View>("week");
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [selectedWindow, setSelectedWindow] = useState<SelectedWindow | null>(
     null,
   );
+
+  const profileQuery = useGetMyProfile();
+  const profile = profileQuery.data?.profile ?? null;
+  const vitalityEnabled = profile?.vitalityGuidanceEnabled === true;
+  // `null` means the user has never been asked. We surface the inline
+  // prompt only once the profile has loaded so we don't flash the card
+  // on top of an empty page.
+  const showVitalityPrompt =
+    !!profile && profile.vitalityGuidanceEnabled === null;
+
+  const upsertProfile = useUpsertMyProfile();
+  const savePrompt = async (answer: boolean) => {
+    if (!profile) return;
+    try {
+      await upsertProfile.mutateAsync({
+        data: {
+          dailyName: profile.dailyName,
+          birthDate: profile.birthDate,
+          birthTime: profile.birthTime,
+          birthHasTime: profile.birthHasTime,
+          birthLat: profile.birthLat,
+          birthLon: profile.birthLon,
+          birthTimezone: profile.birthTimezone,
+          birthLocationName: profile.birthLocationName,
+          vitalityGuidanceEnabled: answer,
+        },
+      });
+      // Refresh the cached profile so this component re-renders with the
+      // new flag and the inline card disappears.
+      await queryClient.invalidateQueries({
+        queryKey: getGetMyProfileQueryKey(),
+      });
+    } catch (err) {
+      // Soft-fail: keep the card visible so the user can retry. Logging
+      // to console rather than surfacing a toast keeps the UI quiet for
+      // an interaction the user can simply repeat.
+      console.error("Failed to save vitality preference", err);
+    }
+  };
 
   const windowQuery = useGetMyCalendarWindow(
     selectedWindow
@@ -87,9 +255,26 @@ export default function CalendarPage() {
     },
   );
 
-  // Compute the visible date range for the chosen view.
+  // Compute the visible date range for the chosen view. Table view is
+  // anchored to a fixed forward 30-day window from today so users get a
+  // forecast list rather than a navigable strip.
   const { rangeStart, rangeEnd, gridDates, monthStart, monthEnd } =
     useMemo(() => {
+      if (view === "table") {
+        const start = new Date();
+        const end = addDays(start, 29);
+        const dates: Date[] = [];
+        for (let d = new Date(start); d <= end; d = addDays(d, 1)) {
+          dates.push(new Date(d));
+        }
+        return {
+          rangeStart: start,
+          rangeEnd: end,
+          gridDates: dates,
+          monthStart: start,
+          monthEnd: end,
+        };
+      }
       if (view === "week") {
         const start = startOfWeek(currentDate, { weekStartsOn: 0 });
         const end = endOfWeek(currentDate, { weekStartsOn: 0 });
@@ -143,13 +328,14 @@ export default function CalendarPage() {
       setCurrentDate(
         direction === "next" ? addDays(currentDate, 7) : subDays(currentDate, 7),
       );
-    } else {
+    } else if (view === "month") {
       setCurrentDate(
         direction === "next"
           ? addMonths(currentDate, 1)
           : subMonths(currentDate, 1),
       );
     }
+    // Table view is fixed to "next 30 days from today" — nav has no effect.
   };
 
   const dayDetails = selectedDay ? dayMap.get(selectedDay) : undefined;
@@ -157,7 +343,9 @@ export default function CalendarPage() {
   const headerLabel =
     view === "week"
       ? `${format(rangeStart, "MMM d")} – ${format(rangeEnd, "MMM d, yyyy")}`
-      : format(monthStart, "MMMM yyyy");
+      : view === "month"
+        ? format(monthStart, "MMMM yyyy")
+        : `Next 30 days`;
 
   const renderCell = (date: Date) => {
     const dateStr = format(date, "yyyy-MM-dd");
@@ -214,13 +402,12 @@ export default function CalendarPage() {
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5" title={day.lunarPhase}>
-            <div className="w-4 h-4 rounded-full border border-border relative overflow-hidden bg-background">
-              <div
-                className="absolute inset-0 bg-primary/40"
-                style={{ opacity: day.lunarPhaseAngle / 360 }}
-              />
-            </div>
+          <div
+            className="flex items-center gap-1"
+            title={`${day.lunarPhase} (${day.illuminationPct}% lit)`}
+          >
+            <MoonGlyph angle={day.lunarPhaseAngle} size={16} />
+            <DirectionArrow direction={day.phaseDirection} />
           </div>
         </div>
 
@@ -231,6 +418,14 @@ export default function CalendarPage() {
         </div>
 
         <div className="absolute bottom-3 left-3 flex flex-wrap gap-1 z-10 max-w-[60%]">
+          {vitalityEnabled && day.vitalityWindow !== "neutral" && (
+            <div
+              className={`px-1.5 h-5 rounded border text-[9px] font-medium tracking-wide flex items-center ${VITALITY_BADGE[day.vitalityWindow]}`}
+              title={`Vitality: ${VITALITY_LABEL[day.vitalityWindow]}`}
+            >
+              {VITALITY_LABEL[day.vitalityWindow]}
+            </div>
+          )}
           {day.sacredWindows.length > 0 && (
             <div
               className="w-5 h-5 rounded bg-primary/20 text-primary flex items-center justify-center text-[10px] font-bold"
@@ -284,6 +479,107 @@ export default function CalendarPage() {
     );
   };
 
+  const renderTableView = () => (
+    <div className="rounded-xl border border-border/60 overflow-hidden">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="w-[140px]">Date</TableHead>
+            <TableHead>Moon</TableHead>
+            <TableHead className="hidden sm:table-cell">Sign</TableHead>
+            {vitalityEnabled && <TableHead>Vitality</TableHead>}
+            <TableHead className="hidden md:table-cell">Markers</TableHead>
+            <TableHead className="text-right">Score</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {gridDates.map((date) => {
+            const dateStr = format(date, "yyyy-MM-dd");
+            const day = dayMap.get(dateStr);
+            const isToday = dateStr === format(new Date(), "yyyy-MM-dd");
+            return (
+              <TableRow
+                key={dateStr}
+                onClick={() => day && setSelectedDay(dateStr)}
+                className={`cursor-pointer ${isToday ? "bg-primary/5" : ""}`}
+              >
+                <TableCell className="font-medium">
+                  <div className="flex flex-col">
+                    <span
+                      className={isToday ? "text-primary" : "text-foreground"}
+                    >
+                      {format(date, "EEE, MMM d")}
+                    </span>
+                    {isToday && (
+                      <span className="text-[10px] uppercase tracking-widest text-primary/70">
+                        Today
+                      </span>
+                    )}
+                  </div>
+                </TableCell>
+                <TableCell>
+                  {day ? (
+                    <div className="flex items-center gap-2">
+                      <MoonGlyph angle={day.lunarPhaseAngle} size={14} />
+                      <DirectionArrow
+                        direction={day.phaseDirection}
+                        className="text-muted-foreground"
+                      />
+                      <span className="text-sm">
+                        {day.lunarPhase}{" "}
+                        <span className="text-muted-foreground tabular-nums">
+                          ({day.illuminationPct}%)
+                        </span>
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </TableCell>
+                <TableCell className="hidden sm:table-cell text-muted-foreground">
+                  {day?.moonSign ?? "—"}
+                </TableCell>
+                {vitalityEnabled && (
+                  <TableCell>
+                    {day && (
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-medium ${VITALITY_BADGE[day.vitalityWindow]}`}
+                      >
+                        {VITALITY_LABEL[day.vitalityWindow]}
+                      </span>
+                    )}
+                  </TableCell>
+                )}
+                <TableCell className="hidden md:table-cell">
+                  <div className="flex flex-wrap gap-1">
+                    {day?.sacredWindows.length ? (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary">
+                        ★ {day.sacredWindows.length}
+                      </span>
+                    ) : null}
+                    {day?.eclipseWindow && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300">
+                        Eclipse
+                      </span>
+                    )}
+                    {day?.mercuryRetrograde && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
+                        ℞
+                      </span>
+                    )}
+                  </div>
+                </TableCell>
+                <TableCell className="text-right tabular-nums font-medium">
+                  {day?.dailyScore ?? "—"}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </div>
+  );
+
   return (
     <div className="space-y-8 animate-in fade-in duration-1000 pb-20">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -312,36 +608,86 @@ export default function CalendarPage() {
             >
               Month
             </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={`h-7 px-3 text-xs ${view === "table" ? "bg-secondary text-foreground" : "text-muted-foreground"}`}
+              onClick={() => setView("table")}
+            >
+              Table
+            </Button>
           </div>
 
-          <div className="flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => navigate("prev")}
-            >
-              <ChevronLeft size={16} />
-            </Button>
-            <div className="px-3 text-sm text-muted-foreground tabular-nums min-w-[10rem] text-center">
+          {view !== "table" && (
+            <div className="flex items-center gap-1">
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => navigate("prev")}
+              >
+                <ChevronLeft size={16} />
+              </Button>
+              <div className="px-3 text-sm text-muted-foreground tabular-nums min-w-[10rem] text-center">
+                {headerLabel}
+              </div>
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => navigate("next")}
+              >
+                <ChevronRight size={16} />
+              </Button>
+            </div>
+          )}
+          {view === "table" && (
+            <div className="text-sm text-muted-foreground tabular-nums">
               {headerLabel}
             </div>
+          )}
+        </div>
+      </div>
+
+      {showVitalityPrompt && (
+        <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 flex flex-col sm:flex-row gap-4 sm:items-center sm:justify-between">
+          <div className="text-sm space-y-1">
+            <p className="font-medium text-foreground flex items-center gap-2">
+              <Sparkles size={14} className="text-primary" />
+              Show vitality guidance on your calendar?
+            </p>
+            <p className="text-xs text-muted-foreground font-light max-w-xl">
+              Marks each day as Conserve, Release, or Neutral following the
+              Taoist and Tantric reading of the lunar tide. You can change
+              this any time from your profile.
+            </p>
+          </div>
+          <div className="flex gap-2 shrink-0">
             <Button
-              variant="outline"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => navigate("next")}
+              variant="ghost"
+              size="sm"
+              onClick={() => savePrompt(false)}
+              disabled={upsertProfile.isPending}
             >
-              <ChevronRight size={16} />
+              No thanks
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => savePrompt(true)}
+              disabled={upsertProfile.isPending}
+            >
+              Yes, show me
             </Button>
           </div>
         </div>
-      </div>
+      )}
 
       {isLoading ? (
         <div className="flex h-64 items-center justify-center">
           <Loader2 className="w-8 h-8 animate-spin text-primary" />
         </div>
+      ) : view === "table" ? (
+        renderTableView()
       ) : (
         <div className="space-y-2">
           <div className="grid grid-cols-7 gap-2 px-1 text-[10px] tracking-widest uppercase text-muted-foreground">
@@ -371,17 +717,36 @@ export default function CalendarPage() {
                 <DialogTitle className="text-2xl font-serif text-foreground">
                   {format(parseISO(dayDetails.date), "EEEE, MMMM do")}
                 </DialogTitle>
-                <DialogDescription className="flex items-center gap-3 pt-2">
+                <DialogDescription className="flex items-center gap-3 pt-2 flex-wrap">
                   <span className="px-2 py-0.5 bg-secondary/50 rounded text-xs">
                     {dayDetails.moonSign} Moon
                   </span>
-                  <span className="px-2 py-0.5 bg-secondary/50 rounded text-xs">
+                  <span className="px-2 py-0.5 bg-secondary/50 rounded text-xs flex items-center gap-1.5">
+                    <MoonGlyph angle={dayDetails.lunarPhaseAngle} size={12} />
                     {dayDetails.lunarPhase}
+                    <DirectionArrow direction={dayDetails.phaseDirection} />
+                    <span className="text-muted-foreground tabular-nums">
+                      {dayDetails.illuminationPct}% lit
+                    </span>
                   </span>
                 </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-6">
+                {vitalityEnabled && (
+                  <div
+                    className={`flex items-start gap-2 p-3 rounded-lg border text-xs leading-relaxed ${VITALITY_BADGE[dayDetails.vitalityWindow]}`}
+                  >
+                    <Sparkles size={14} className="mt-0.5 shrink-0" />
+                    <div>
+                      <div className="font-medium uppercase tracking-wider text-[10px] mb-1">
+                        Vitality · {VITALITY_LABEL[dayDetails.vitalityWindow]}
+                      </div>
+                      <p>{VITALITY_RECOMMENDATION[dayDetails.vitalityWindow]}</p>
+                    </div>
+                  </div>
+                )}
+
                 {(dayDetails.mercuryRetrograde || dayDetails.eclipseWindow) && (
                   <div className="flex flex-wrap gap-2 border-b border-border/50 pb-4">
                     {dayDetails.mercuryRetrograde && (

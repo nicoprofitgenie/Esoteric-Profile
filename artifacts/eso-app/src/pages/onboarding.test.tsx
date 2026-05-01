@@ -149,7 +149,15 @@ describe("Onboarding page smoke", () => {
     fireEvent.change(nameInput, { target: { value: "Test User" } });
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
 
-    // Step 6: reveal screen → submit
+    // Step 6: energy practice — accept the default toggle (true) and
+    // continue. The vitality switch is pre-checked so the user can advance
+    // without interacting with it.
+    expect(
+      await screen.findByText(/energy practice/i),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+
+    // Step 7: reveal screen → submit
     const submitButton = await screen.findByRole("button", {
       name: /reveal my big three/i,
     });
@@ -223,7 +231,20 @@ describe("Onboarding wizard end-to-end", () => {
     await user.type(nameInput, "Eleanor");
     await user.click(screen.getByRole("button", { name: /continue/i }));
 
-    // Step 6 — Reveal: a real submit button fires the form handler
+    // Step 6 — Energy practice (vitality opt-in). The switch defaults to
+    // true; this test takes the default path so the submitted payload
+    // should include vitalityGuidanceEnabled: true.
+    expect(
+      await screen.findByText(/energy practice/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", {
+        name: /show vitality guidance on my calendar/i,
+      }),
+    ).toBeChecked();
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    // Step 7 — Reveal: a real submit button fires the form handler
     expect(
       await screen.findByText(/before we reveal your big three/i),
     ).toBeInTheDocument();
@@ -250,6 +271,7 @@ describe("Onboarding wizard end-to-end", () => {
         birthLat: 40.7128,
         birthLon: -74.006,
         birthTimezone: "America/New_York",
+        vitalityGuidanceEnabled: true,
       }),
     });
     expect(mocks.regenerateMutateAsync).toHaveBeenCalledTimes(1);
@@ -322,6 +344,12 @@ describe("Onboarding wizard end-to-end", () => {
       await screen.findByPlaceholderText(/eleanor/i),
       "Eleanor",
     );
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    // Energy practice — accept defaults and continue.
+    expect(
+      await screen.findByText(/energy practice/i),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /continue/i }));
 
     // Reveal step → submit
@@ -421,6 +449,12 @@ describe("Onboarding wizard end-to-end", () => {
     await user.type(screen.getByPlaceholderText(/eleanor/i), "Eleanor");
     await user.click(screen.getByRole("button", { name: /continue/i }));
 
+    // Energy practice — accept defaults and continue.
+    expect(
+      await screen.findByText(/energy practice/i),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
     // Reveal → submit
     await user.click(
       await screen.findByRole("button", { name: /reveal my big three/i }),
@@ -442,7 +476,72 @@ describe("Onboarding wizard end-to-end", () => {
       birthLat: 40.7128,
       birthLon: -74.006,
       birthTimezone: "America/New_York",
+      vitalityGuidanceEnabled: true,
     });
     expect(mocks.regenerateMutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("submits vitalityGuidanceEnabled=false when the user toggles the switch off on the energy-practice step", async () => {
+    const user = userEvent.setup();
+    renderOnboarding();
+
+    // Welcome
+    await user.click(screen.getByRole("button", { name: /begin/i }));
+
+    // Date
+    const dateInput = (await screen.findByLabelText(
+      /date \(YYYY-MM-DD\)/i,
+    )) as HTMLInputElement;
+    fireEvent.change(dateInput, { target: { value: "1990-06-15" } });
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    // Time
+    const timeInput = (await screen.findByLabelText(
+      /time \(local to birth place\)/i,
+    )) as HTMLInputElement;
+    fireEvent.change(timeInput, { target: { value: "14:30" } });
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    // Location
+    await user.type(
+      await screen.findByPlaceholderText(/search city, state, country/i),
+      "New",
+    );
+    const cityButton = await screen.findByRole(
+      "button",
+      { name: /New York/i },
+      { timeout: 2000 },
+    );
+    await user.click(cityButton);
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    // Daily name
+    await user.type(
+      await screen.findByPlaceholderText(/eleanor/i),
+      "Eleanor",
+    );
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    // Energy practice — flip the switch OFF and continue.
+    const vitalityToggle = await screen.findByRole("switch", {
+      name: /show vitality guidance on my calendar/i,
+    });
+    expect(vitalityToggle).toBeChecked();
+    await user.click(vitalityToggle);
+    expect(vitalityToggle).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    // Reveal → submit
+    await user.click(
+      await screen.findByRole("button", { name: /reveal my big three/i }),
+    );
+
+    expect(
+      await screen.findByText(/composing your foundation/i),
+    ).toBeInTheDocument();
+    expect(mocks.upsertMutateAsync).toHaveBeenCalledTimes(1);
+    const submittedData = mocks.upsertMutateAsync.mock.calls[0][0]
+      .data as Record<string, unknown>;
+    expect(submittedData.vitalityGuidanceEnabled).toBe(false);
   });
 });

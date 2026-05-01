@@ -32,4 +32,13 @@ export interface Profile {
   onboardingCompleted: boolean;
   /** Stable hash over birth inputs; cache key for derived data */
   chartHash: string;
+  /**
+   * Tri-state preference for the Calendar's Vitality (lunar
+conservation) surface. NULL = never asked (existing accounts);
+TRUE = show the Vitality column, cell badges, and dialog
+recommendation; FALSE = opted out, no vitality UI rendered.
+
+   * @nullable
+   */
+  vitalityGuidanceEnabled?: boolean | null;
 }

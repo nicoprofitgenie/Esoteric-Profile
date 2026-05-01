@@ -50,6 +50,12 @@ export const GetMyProfileResponse = zod.object({
       chartHash: zod
         .string()
         .describe("Stable hash over birth inputs; cache key for derived data"),
+      vitalityGuidanceEnabled: zod
+        .boolean()
+        .nullish()
+        .describe(
+          "Tri-state preference for the Calendar's Vitality (lunar\nconservation) surface. NULL = never asked (existing accounts);\nTRUE = show the Vitality column, cell badges, and dialog\nrecommendation; FALSE = opted out, no vitality UI rendered.\n",
+        ),
     }),
     zod.null(),
   ]),
@@ -68,6 +74,12 @@ export const UpsertMyProfileBody = zod.object({
   birthLon: zod.number(),
   birthTimezone: zod.string(),
   birthLocationName: zod.string(),
+  vitalityGuidanceEnabled: zod
+    .boolean()
+    .nullish()
+    .describe(
+      "Optional, tri-state. The Calendar's Vitality opt-in answer.\nBehavior on PUT:\n  - field OMITTED  → server preserves the existing value\n    (use this for partial-update flows that don't know about\n    the field).\n  - TRUE \/ FALSE   → writes the chosen state.\n  - NULL           → resets the column to \"never asked\",\n    which causes the inline calendar prompt to re-appear.\nAll current first-party clients (onboarding, inline prompt)\nsend TRUE or FALSE; NULL is reserved for admin\/test flows.\n",
+    ),
 });
 
 export const UpsertMyProfileResponse = zod.object({
@@ -102,6 +114,12 @@ export const UpsertMyProfileResponse = zod.object({
       chartHash: zod
         .string()
         .describe("Stable hash over birth inputs; cache key for derived data"),
+      vitalityGuidanceEnabled: zod
+        .boolean()
+        .nullish()
+        .describe(
+          "Tri-state preference for the Calendar's Vitality (lunar\nconservation) surface. NULL = never asked (existing accounts);\nTRUE = show the Vitality column, cell badges, and dialog\nrecommendation; FALSE = opted out, no vitality UI rendered.\n",
+        ),
     }),
     zod.null(),
   ]),
@@ -386,6 +404,21 @@ export const GetMyCalendarResponse = zod.object({
       date: zod.string(),
       lunarPhase: zod.string(),
       lunarPhaseAngle: zod.number(),
+      phaseDirection: zod
+        .enum(["waxing", "waning", "none"])
+        .describe(
+          '\"waxing\" while the moon is growing (Sun→Full),\n\"waning\" while it is shrinking (Full→Sun),\n\"none\" at the New \/ Full cusps where the visual is symmetric.\n',
+        ),
+      illuminationPct: zod
+        .number()
+        .describe(
+          "Apparent disc illumination as 0–100, derived from\n(1 - cos(angle)) \/ 2. New=0, Full=100, quarters=50.\n",
+        ),
+      vitalityWindow: zod
+        .enum(["neutral", "conserve", "peak-conserve", "release"])
+        .describe(
+          'Conservative Taoist\/Tantric lunar vitality protocol mapped from\nthe Sun-Moon angle. \"neutral\" elsewhere; \"conserve\" from First\nQuarter through Waxing Gibbous (waxing half); \"peak-conserve\"\nin the Full Moon ±~3.75 day window; \"release\" across the\nwaning half (Full→Last Quarter→New).\n',
+        ),
       moonSign: zod.string(),
       mercuryRetrograde: zod.boolean(),
       eclipseWindow: zod.boolean(),

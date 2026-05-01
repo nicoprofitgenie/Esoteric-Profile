@@ -39,6 +39,15 @@ export interface Profile {
   onboardingCompleted: boolean;
   /** Stable hash over birth inputs; cache key for derived data */
   chartHash: string;
+  /**
+   * Tri-state preference for the Calendar's Vitality (lunar
+conservation) surface. NULL = never asked (existing accounts);
+TRUE = show the Vitality column, cell badges, and dialog
+recommendation; FALSE = opted out, no vitality UI rendered.
+
+   * @nullable
+   */
+  vitalityGuidanceEnabled?: boolean | null;
 }
 
 export interface ProfileEnvelope {
@@ -60,6 +69,21 @@ export interface UpsertProfileBody {
   birthLon: number;
   birthTimezone: string;
   birthLocationName: string;
+  /**
+   * Optional, tri-state. The Calendar's Vitality opt-in answer.
+Behavior on PUT:
+  - field OMITTED  → server preserves the existing value
+    (use this for partial-update flows that don't know about
+    the field).
+  - TRUE / FALSE   → writes the chosen state.
+  - NULL           → resets the column to "never asked",
+    which causes the inline calendar prompt to re-appear.
+All current first-party clients (onboarding, inline prompt)
+send TRUE or FALSE; NULL is reserved for admin/test flows.
+
+   * @nullable
+   */
+  vitalityGuidanceEnabled?: boolean | null;
 }
 
 export interface BodyPosition {
@@ -278,10 +302,59 @@ export interface DailyResonance {
   factors: DailyFactors;
 }
 
+/**
+ * "waxing" while the moon is growing (Sun→Full),
+"waning" while it is shrinking (Full→Sun),
+"none" at the New / Full cusps where the visual is symmetric.
+
+ */
+export type CalendarDayPhaseDirection =
+  (typeof CalendarDayPhaseDirection)[keyof typeof CalendarDayPhaseDirection];
+
+export const CalendarDayPhaseDirection = {
+  waxing: "waxing",
+  waning: "waning",
+  none: "none",
+} as const;
+
+/**
+ * Conservative Taoist/Tantric lunar vitality protocol mapped from
+the Sun-Moon angle. "neutral" elsewhere; "conserve" from First
+Quarter through Waxing Gibbous (waxing half); "peak-conserve"
+in the Full Moon ±~3.75 day window; "release" across the
+waning half (Full→Last Quarter→New).
+
+ */
+export type CalendarDayVitalityWindow =
+  (typeof CalendarDayVitalityWindow)[keyof typeof CalendarDayVitalityWindow];
+
+export const CalendarDayVitalityWindow = {
+  neutral: "neutral",
+  conserve: "conserve",
+  "peak-conserve": "peak-conserve",
+  release: "release",
+} as const;
+
 export interface CalendarDay {
   date: string;
   lunarPhase: string;
   lunarPhaseAngle: number;
+  /** "waxing" while the moon is growing (Sun→Full),
+"waning" while it is shrinking (Full→Sun),
+"none" at the New / Full cusps where the visual is symmetric.
+ */
+  phaseDirection: CalendarDayPhaseDirection;
+  /** Apparent disc illumination as 0–100, derived from
+(1 - cos(angle)) / 2. New=0, Full=100, quarters=50.
+ */
+  illuminationPct: number;
+  /** Conservative Taoist/Tantric lunar vitality protocol mapped from
+the Sun-Moon angle. "neutral" elsewhere; "conserve" from First
+Quarter through Waxing Gibbous (waxing half); "peak-conserve"
+in the Full Moon ±~3.75 day window; "release" across the
+waning half (Full→Last Quarter→New).
+ */
+  vitalityWindow: CalendarDayVitalityWindow;
   moonSign: string;
   mercuryRetrograde: boolean;
   eclipseWindow: boolean;
