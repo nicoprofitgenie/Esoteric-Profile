@@ -819,7 +819,7 @@ export default function CalendarPage() {
             <p className="text-xs text-muted-foreground font-light max-w-xl">
               Marks each day as Conserve, Release, or Neutral following the
               Taoist and Tantric reading of the lunar tide. You can change
-              this any time from your profile.
+              this any time from Settings.
             </p>
           </div>
           <div className="flex gap-2 shrink-0">

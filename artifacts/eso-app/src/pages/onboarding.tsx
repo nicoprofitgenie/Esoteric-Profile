@@ -559,7 +559,7 @@ export default function Onboarding() {
                           Show vitality guidance on my calendar?
                         </FormLabel>
                         <p className="text-xs text-muted-foreground font-light">
-                          You can change this later from the Calendar.
+                          You can change this any time from Settings.
                         </p>
                       </div>
                       <FormControl>

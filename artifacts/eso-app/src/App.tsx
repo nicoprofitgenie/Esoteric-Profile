@@ -12,6 +12,7 @@ import Today from "@/pages/today";
 import Chart from "@/pages/chart";
 import Foundation from "@/pages/foundation";
 import CalendarPage from "@/pages/calendar";
+import Settings from "@/pages/settings";
 import AdminFoundationAudits from "@/pages/admin-foundation-audits";
 import AdminFoundationAuditDetail from "@/pages/admin-foundation-audit-detail";
 import Layout from "@/components/layout";
@@ -221,6 +222,7 @@ function ClerkProviderWithRoutes() {
           <Route path="/chart"><ProtectedRoute component={Chart} /></Route>
           <Route path="/foundation"><ProtectedRoute component={Foundation} /></Route>
           <Route path="/calendar"><ProtectedRoute component={CalendarPage} /></Route>
+          <Route path="/settings"><ProtectedRoute component={Settings} /></Route>
           <Route path="/admin/foundation-audits"><AdminProtectedRoute component={AdminFoundationAudits} /></Route>
           <Route path="/admin/foundation-audits/:id"><AdminProtectedRoute component={AdminFoundationAuditDetail} /></Route>
           <Route component={NotFound} />

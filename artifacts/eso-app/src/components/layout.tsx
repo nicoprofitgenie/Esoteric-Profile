@@ -1,6 +1,6 @@
 import { Link, useLocation } from "wouter";
 import { UserButton } from "@clerk/react";
-import { Calendar, Compass, FileText, LayoutDashboard, ShieldCheck } from "lucide-react";
+import { Calendar, Compass, FileText, LayoutDashboard, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
 import {
   useGetMyProfile,
   useGetMyIsOperator,
@@ -28,6 +28,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     { href: "/chart", label: "Chart", icon: Compass, testId: "nav-chart" },
     { href: "/calendar", label: "Calendar", icon: Calendar, testId: "nav-calendar" },
     { href: "/foundation", label: "Foundation", icon: FileText, testId: "nav-foundation" },
+    { href: "/settings", label: "Settings", icon: SettingsIcon, testId: "nav-settings" },
     ...(isOperator
       ? [
           {
