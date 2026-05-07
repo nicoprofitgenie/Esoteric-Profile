@@ -36,85 +36,76 @@ export interface BodyInfo {
 export const BODY_INFO: Record<BodyKey, BodyInfo> = {
   Sun: {
     label: "Sun",
-    intro:
-      "The Sun shapes your ego, identity, and the role you play in life — the core of who you are.",
+    intro: "Your ego, identity, and the part of you that wants to shine.",
     domain: "core self",
     generational: false,
   },
   Moon: {
     label: "Moon",
-    intro:
-      "The Moon rules your emotions, moods, and inner life — how you feel when you're alone or deeply at ease.",
+    intro: "Your inner emotional weather and what you need to feel safe.",
     domain: "emotional inner life",
     generational: false,
   },
   Mercury: {
     label: "Mercury",
-    intro:
-      "Mercury shapes how you think, learn, and communicate — the wiring of your mind.",
+    intro: "How you think, talk, and process the world.",
     domain: "way of thinking",
     generational: false,
   },
   Venus: {
     label: "Venus",
-    intro:
-      "Venus describes how you love, what you find beautiful, and the qualities you're drawn to in others.",
+    intro: "How you love, what you find beautiful, and what you're drawn to.",
     domain: "way of loving",
     generational: false,
   },
   Mars: {
     label: "Mars",
-    intro:
-      "Mars is your drive — how you assert yourself, take action, and show up when you're fired up.",
+    intro: "Your drive, your anger, and how you go after what you want.",
     domain: "drive and assertion",
     generational: false,
   },
   Jupiter: {
     label: "Jupiter",
-    intro:
-      "Jupiter rules optimism, expansion, and meaning — where you grow and find your bigger picture.",
+    intro: "Where you grow, get lucky, and find meaning.",
     domain: "growth and expansion",
     generational: false,
   },
   Saturn: {
     label: "Saturn",
-    intro:
-      "Saturn rules responsibility, limits, and self-discipline — the lessons you came here to master.",
+    intro: "Where you face limits, build discipline, and slowly mature.",
     domain: "discipline and responsibility",
     generational: false,
   },
   Uranus: {
     label: "Uranus",
     intro:
-      "Uranus stays in each sign for around seven years — it shapes a generation more than a person, ruling innovation and rebellion.",
+      "A generational signal — Uranus stays in each sign for around seven years.",
     domain: "rebellious streak",
     generational: true,
   },
   Neptune: {
     label: "Neptune",
     intro:
-      "Neptune stays in each sign for around fourteen years — it shapes a generation, ruling dreams, imagination, and the unconscious.",
+      "A generational signal — Neptune stays in each sign for around fourteen years.",
     domain: "imagination and ideals",
     generational: true,
   },
   Pluto: {
     label: "Pluto",
     intro:
-      "Pluto stays in each sign for up to thirty years — it shapes a generation's psyche, ruling power, intensity, and transformation.",
+      "A generational signal — Pluto stays in each sign for up to thirty years.",
     domain: "deep psyche",
     generational: true,
   },
   NorthNode: {
     label: "North Node",
-    intro:
-      "The North Node points toward the qualities you're here to grow into — your karmic direction of travel.",
+    intro: "The qualities you're here to grow into in this lifetime.",
     domain: "growth edge",
     generational: false,
   },
   Chiron: {
     label: "Chiron",
-    intro:
-      "Chiron marks the wound that keeps teaching — where you hurt, and where you become a guide for others through that hurt.",
+    intro: "An old wound that, once tended, becomes wisdom you can offer.",
     domain: "core wound",
     generational: false,
   },
@@ -135,6 +126,21 @@ export const SIGN_TRAITS: Record<SignKey, string> = {
   Pisces: "dreamy, empathetic, and porous to the world around you",
 };
 
+const SIGN_GUIDANCE: Record<SignKey, string> = {
+  Aries: "act on the instinct before you talk yourself out of it",
+  Taurus: "go slow and trust what feels steady in your body",
+  Gemini: "follow your curiosity and let yourself change your mind",
+  Cancer: "honor what you feel and protect the people who feel like home",
+  Leo: "let yourself be seen — don't shrink to make others comfortable",
+  Virgo: "pick one thing to refine and let the rest be good enough",
+  Libra: "weigh the room, but make the call yourself",
+  Scorpio: "go deeper instead of looking away",
+  Sagittarius: "say yes to the bigger horizon, even when the plan is loose",
+  Capricorn: "play the long game and respect the work that compounds",
+  Aquarius: "trust the idea that everyone else thinks is weird",
+  Pisces: "make space to feel everything, then come back to shore",
+};
+
 export const HOUSE_THEMES: Record<number, string> = {
   1: "your self-image and how you come across",
   2: "your money, values, and what makes you feel secure",
@@ -148,6 +154,21 @@ export const HOUSE_THEMES: Record<number, string> = {
   10: "career, public reputation, and authority",
   11: "social status, friendships, and your hopes and dreams",
   12: "the unconscious, solitude, and what is hidden",
+};
+
+const HOUSE_GUIDANCE: Record<number, string> = {
+  1: "let your presence lead — people read you fast, so show up as yourself",
+  2: "spend your energy on what actually makes you feel safe and valued",
+  3: "say the thing, write it down, and stay in conversation with people close by",
+  4: "tend to home and roots first — they're where you refuel",
+  5: "make something, flirt with life, and let yourself play",
+  6: "treat your daily routine like a practice — small habits change everything",
+  7: "grow through close one-on-one relationships, not in isolation",
+  8: "let yourself go deep and share what you usually keep hidden",
+  9: "follow what expands you — travel, study, the big questions",
+  10: "build something public you can be proud of and let yourself be seen for it",
+  11: "find your people and bet on the future you're imagining together",
+  12: "make room for solitude and inner work — that's where the real material is",
 };
 
 const ORDINALS: Record<number, string> = {
@@ -170,6 +191,7 @@ export interface PlacementReading {
   intro: string;
   signSentence: string;
   houseSentence: string | null;
+  guidanceSentence: string;
 }
 
 function isBodyKey(b: string): b is BodyKey {
@@ -178,6 +200,47 @@ function isBodyKey(b: string): b is BodyKey {
 
 function isSignKey(s: string): s is SignKey {
   return s in SIGN_TRAITS;
+}
+
+function isHouse(h: number | null): h is number {
+  return h !== null && h >= 1 && h <= 12;
+}
+
+function buildGuidance(
+  body: BodyKey,
+  sign: SignKey,
+  house: number | null,
+): string {
+  const signMove = SIGN_GUIDANCE[sign];
+  const houseMove = isHouse(house) ? HOUSE_GUIDANCE[house] : null;
+  switch (body) {
+    case "Sun":
+      return houseMove
+        ? `Lead with this: ${houseMove}.`
+        : `Lead with this: ${signMove}.`;
+    case "Moon":
+      return houseMove
+        ? `To feel okay, ${houseMove}.`
+        : `To feel okay, ${signMove}.`;
+    case "Mercury":
+      return `When in doubt, ${signMove} — that's how your mind works best.`;
+    case "Venus":
+      return `In love and beauty, ${signMove}.`;
+    case "Mars":
+      return `When you take action, ${signMove}.`;
+    case "Jupiter":
+      return `You grow when you ${signMove}.`;
+    case "Saturn":
+      return `The discipline to build, slowly: ${signMove}.`;
+    case "NorthNode":
+      return `Your growth edge is to ${signMove}.`;
+    case "Chiron":
+      return `Your healing comes when you ${signMove} — and help others do the same.`;
+    case "Uranus":
+    case "Neptune":
+    case "Pluto":
+      return `This is a generational signature, not a personal to-do — notice where your peers share this current.`;
+  }
 }
 
 export function buildPlacementReading(
@@ -191,16 +254,17 @@ export function buildPlacementReading(
   const generationalQualifier = info.generational
     ? "your entire generation's "
     : "your ";
-  const signSentence = `Your ${info.label} is in ${sign}, meaning ${generationalQualifier}${info.domain} is ${trait}.`;
-  const houseSentence =
-    house !== null && house >= 1 && house <= 12
-      ? `It's in your ${ORDINALS[house]} house, meaning this energy plays out in ${HOUSE_THEMES[house]}.`
-      : null;
+  const signSentence = `In ${sign}, ${generationalQualifier}${info.domain} is ${trait}.`;
+  const houseSentence = isHouse(house)
+    ? `It plays out in your ${ORDINALS[house]} house — ${HOUSE_THEMES[house]}.`
+    : null;
+  const guidanceSentence = buildGuidance(body, sign, house);
   return {
     title: `${info.label} in ${sign}`,
     intro: info.intro,
     signSentence,
     houseSentence,
+    guidanceSentence,
   };
 }
 
@@ -227,11 +291,12 @@ export function signFromLongitude(longitude: number): SignKey {
 export function buildAscendantReading(sign: string): PlacementReading | null {
   if (!isSignKey(sign)) return null;
   const trait = SIGN_TRAITS[sign];
+  const move = SIGN_GUIDANCE[sign];
   return {
     title: `Ascendant in ${sign}`,
-    intro:
-      "Your Ascendant — or rising sign — is the mask you wear when you meet the world. It colors your personal style and how you come across at first.",
-    signSentence: `Your Ascendant is in ${sign}, meaning you tend to come across as ${trait}.`,
+    intro: "The mask you wear when you meet the world.",
+    signSentence: `In ${sign}, you tend to come across as ${trait}.`,
     houseSentence: null,
+    guidanceSentence: `When you walk into a room, ${move}.`,
   };
 }

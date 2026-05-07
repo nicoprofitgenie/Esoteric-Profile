@@ -144,6 +144,9 @@ export default function Chart() {
                   <p className="text-sm text-foreground font-light leading-relaxed">
                     {reading.signSentence}
                   </p>
+                  <p className="text-sm text-foreground font-light leading-relaxed italic">
+                    {reading.guidanceSentence}
+                  </p>
                 </article>
               );
             })()}
@@ -179,6 +182,9 @@ export default function Chart() {
                     {reading.houseSentence}
                   </p>
                 )}
+                <p className="text-sm text-foreground font-light leading-relaxed italic">
+                  {reading.guidanceSentence}
+                </p>
               </article>
             );
           })}

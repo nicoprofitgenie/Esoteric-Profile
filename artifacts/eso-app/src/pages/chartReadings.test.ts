@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BODY_INFO,
   buildPlacementReading,
   buildAscendantReading,
   signFromLongitude,
+  type BodyKey,
 } from "./chartReadings";
 
 describe("signFromLongitude", () => {
@@ -17,39 +19,91 @@ describe("signFromLongitude", () => {
 });
 
 describe("buildPlacementReading", () => {
-  it("renders Sun in Leo (9th house) with body intro, sign sentence, and house sentence", () => {
-    const r = buildPlacementReading("Sun", "Leo", 9);
-    expect(r).not.toBeNull();
-    expect(r!.title).toBe("Sun in Leo");
-    expect(r!.intro).toMatch(/Sun shapes your ego/);
-    expect(r!.signSentence).toContain("Your Sun is in Leo");
-    expect(r!.signSentence).toContain("your core self is");
-    expect(r!.signSentence).toContain("warm, expressive");
-    expect(r!.houseSentence).toContain("ninth house");
-    expect(r!.houseSentence).toContain("philosophy, faith");
+  it("renders Sun in Leo (9th house) with tightened intro, sign, house, and guidance lines", () => {
+    const r = buildPlacementReading("Sun", "Leo", 9)!;
+    expect(r.title).toBe("Sun in Leo");
+    expect(r.intro).toMatch(/ego/i);
+    expect(r.signSentence).toBe(
+      "In Leo, your core self is warm, expressive, and unafraid of the spotlight.",
+    );
+    expect(r.houseSentence).toBe(
+      "It plays out in your ninth house — philosophy, faith, education, and the long view.",
+    );
+    expect(r.guidanceSentence).toMatch(/Lead with this/);
+    // Sun guidance is house-driven when a house is present.
+    expect(r.guidanceSentence).toContain("travel, study");
   });
 
-  it("renders Moon in Scorpio (1st house)", () => {
+  it("renders Moon in Scorpio (1st house) with house-driven guidance", () => {
     const r = buildPlacementReading("Moon", "Scorpio", 1)!;
     expect(r.title).toBe("Moon in Scorpio");
     expect(r.signSentence).toMatch(/emotional inner life is intense, perceptive/);
     expect(r.houseSentence).toMatch(/first house/);
+    expect(r.guidanceSentence).toMatch(/^To feel okay,/);
+    expect(r.guidanceSentence).toContain("presence");
   });
 
-  it("uses generational framing for outer planets", () => {
-    const uranus = buildPlacementReading("Uranus", "Capricorn", 3)!;
-    expect(uranus.signSentence).toContain("your entire generation's");
-    expect(uranus.signSentence).toContain("rebellious streak");
+  it("uses sign-driven guidance for Mercury, Venus, Mars, Jupiter, Saturn, NorthNode, Chiron", () => {
+    expect(buildPlacementReading("Mercury", "Gemini", 3)!.guidanceSentence).toMatch(
+      /^When in doubt,.*follow your curiosity/,
+    );
+    expect(buildPlacementReading("Venus", "Taurus", 2)!.guidanceSentence).toMatch(
+      /^In love and beauty,.*go slow/,
+    );
+    expect(buildPlacementReading("Mars", "Aries", 1)!.guidanceSentence).toMatch(
+      /^When you take action,.*act on the instinct/,
+    );
+    expect(buildPlacementReading("Jupiter", "Sagittarius", 9)!.guidanceSentence).toMatch(
+      /^You grow when you.*say yes to the bigger horizon/,
+    );
+    expect(buildPlacementReading("Saturn", "Capricorn", 10)!.guidanceSentence).toMatch(
+      /discipline.*play the long game/,
+    );
+    expect(buildPlacementReading("NorthNode", "Libra", 7)!.guidanceSentence).toMatch(
+      /^Your growth edge is to.*weigh the room/,
+    );
+    expect(buildPlacementReading("Chiron", "Pisces", 12)!.guidanceSentence).toMatch(
+      /^Your healing comes when you.*make space to feel/,
+    );
+  });
+
+  it("uses generational framing in both sign and guidance for outer planets", () => {
+    for (const body of ["Uranus", "Neptune", "Pluto"] as BodyKey[]) {
+      const r = buildPlacementReading(body, "Capricorn", 3)!;
+      expect(r.signSentence).toContain("your entire generation's");
+      expect(r.guidanceSentence).toMatch(/generational signature/);
+      expect(r.guidanceSentence).not.toMatch(/Lead with this/);
+    }
 
     const sun = buildPlacementReading("Sun", "Capricorn", 3)!;
     expect(sun.signSentence).toContain("your core self");
     expect(sun.signSentence).not.toContain("generation");
+    expect(sun.guidanceSentence).not.toMatch(/generational/);
   });
 
-  it("returns a null houseSentence when no birth time is known", () => {
-    const r = buildPlacementReading("Mercury", "Cancer", null)!;
-    expect(r.title).toBe("Mercury in Cancer");
-    expect(r.houseSentence).toBeNull();
+  it("returns a null houseSentence and falls back to sign-driven guidance for Sun/Moon when no birth time is known", () => {
+    const sun = buildPlacementReading("Sun", "Leo", null)!;
+    expect(sun.houseSentence).toBeNull();
+    expect(sun.guidanceSentence).toMatch(/^Lead with this:.*let yourself be seen/);
+
+    const moon = buildPlacementReading("Moon", "Cancer", null)!;
+    expect(moon.houseSentence).toBeNull();
+    expect(moon.guidanceSentence).toMatch(/^To feel okay,.*honor what you feel/);
+
+    const mercury = buildPlacementReading("Mercury", "Cancer", null)!;
+    expect(mercury.houseSentence).toBeNull();
+    // Mercury guidance never depends on the house, so it stays the same with or without one.
+    expect(mercury.guidanceSentence).toBe(
+      buildPlacementReading("Mercury", "Cancer", 5)!.guidanceSentence,
+    );
+  });
+
+  it("produces a guidance line for every supported body", () => {
+    const bodies = Object.keys(BODY_INFO) as BodyKey[];
+    for (const body of bodies) {
+      const r = buildPlacementReading(body, "Aries", 1)!;
+      expect(r.guidanceSentence.length).toBeGreaterThan(0);
+    }
   });
 
   it("returns null for an unknown body or sign", () => {
@@ -59,13 +113,15 @@ describe("buildPlacementReading", () => {
 });
 
 describe("buildAscendantReading", () => {
-  it("renders Ascendant in Scorpio with no house sentence", () => {
+  it("renders Ascendant in Scorpio with no house sentence and sign-driven guidance", () => {
     const r = buildAscendantReading("Scorpio")!;
     expect(r.title).toBe("Ascendant in Scorpio");
     expect(r.intro).toMatch(/mask you wear/);
-    expect(r.signSentence).toContain("Your Ascendant is in Scorpio");
-    expect(r.signSentence).toMatch(/intense, perceptive/);
+    expect(r.signSentence).toBe(
+      "In Scorpio, you tend to come across as intense, perceptive, and drawn to what lies beneath.",
+    );
     expect(r.houseSentence).toBeNull();
+    expect(r.guidanceSentence).toMatch(/^When you walk into a room,.*go deeper/);
   });
 
   it("returns null for an unknown sign", () => {
