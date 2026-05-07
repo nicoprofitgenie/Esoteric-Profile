@@ -163,22 +163,33 @@ async function recordAuditHistory(
   }
 }
 
+// Per-request Anthropic timeout for the user-facing foundation path.
+// The SDK default is 10 minutes; we cap at 4 minutes so a stuck call
+// surfaces an "error" state quickly enough that the user can press
+// "Try Again" within a single sitting instead of staring at a spinner.
+// 4 minutes still comfortably covers the observed P95 generation time
+// (typically 60-120s for a single attempt with audit retry).
+const FOUNDATION_REQUEST_TIMEOUT_MS = 4 * 60 * 1000;
+
 async function runFullGeneration(profile: Profile): Promise<void> {
   try {
     const insights = computeInsightsForProfile(profile);
-    const result = await generateFoundationReading({
-      dailyName: profile.dailyName,
-      birthDate: profile.birthDate,
-      birthHasTime: profile.birthHasTime,
-      birthTime: profile.birthTime,
-      birthLocationName: profile.birthLocationName,
-      chart: insights.chart,
-      numerology: insights.numerology,
-      hd: insights.humanDesign,
-      vedic: insights.vedic,
-      jungian: insights.jungian,
-      nowUtc: new Date(),
-    });
+    const result = await generateFoundationReading(
+      {
+        dailyName: profile.dailyName,
+        birthDate: profile.birthDate,
+        birthHasTime: profile.birthHasTime,
+        birthTime: profile.birthTime,
+        birthLocationName: profile.birthLocationName,
+        chart: insights.chart,
+        numerology: insights.numerology,
+        hd: insights.humanDesign,
+        vedic: insights.vedic,
+        jungian: insights.jungian,
+        nowUtc: new Date(),
+      },
+      { requestTimeoutMs: FOUNDATION_REQUEST_TIMEOUT_MS },
+    );
     const audit = auditFieldsForSuccess(result);
     await db
       .insert(foundationReadingsTable)

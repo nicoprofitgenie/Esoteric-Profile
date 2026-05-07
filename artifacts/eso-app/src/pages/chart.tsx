@@ -1,6 +1,11 @@
 import { useGetMyInsights } from "@workspace/api-client-react";
 import { Loader2 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  buildPlacementReading,
+  buildAscendantReading,
+  signFromLongitude,
+} from "./chartReadings";
 
 export default function Chart() {
   const { data: insights, isLoading } = useGetMyInsights();
@@ -93,6 +98,91 @@ export default function Chart() {
           <p className="text-muted-foreground font-light">Your energetic architecture.</p>
         </div>
         {renderWheel()}
+      </section>
+
+      {/* Placements — Costar-style written readings for each body */}
+      <section className="space-y-6" data-testid="chart-placements">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <h2 className="text-2xl font-serif text-foreground">Placements</h2>
+            <p className="text-sm text-muted-foreground font-light">
+              What each body in your chart is doing, in plain language.
+            </p>
+          </div>
+        </div>
+
+        {!insights.astrology.hasTime && (
+          <p
+            className="text-xs text-muted-foreground bg-muted/30 border border-border/50 rounded-md px-3 py-2"
+            data-testid="placements-no-time-note"
+          >
+            We don't know your birth time, so we can show the <em>sign</em>{" "}
+            reading for each placement but not the <em>house</em> it falls in.
+            Add a birth time in Settings to unlock house readings.
+          </p>
+        )}
+
+        <div className="space-y-4">
+          {insights.astrology.hasTime &&
+            insights.astrology.ascendant !== null &&
+            (() => {
+              const ascSign = signFromLongitude(insights.astrology.ascendant);
+              const reading = buildAscendantReading(ascSign);
+              if (!reading) return null;
+              return (
+                <article
+                  key="ascendant"
+                  data-testid="placement-ascendant"
+                  className="bg-card border border-border rounded-xl p-6 space-y-3"
+                >
+                  <h3 className="text-xl font-serif text-foreground">
+                    {reading.title}
+                  </h3>
+                  <p className="text-sm text-muted-foreground font-light leading-relaxed">
+                    {reading.intro}
+                  </p>
+                  <p className="text-sm text-foreground font-light leading-relaxed">
+                    {reading.signSentence}
+                  </p>
+                </article>
+              );
+            })()}
+
+          {insights.astrology.bodies.map((b) => {
+            const reading = buildPlacementReading(b.body, b.sign, b.house ?? null);
+            if (!reading) return null;
+            return (
+              <article
+                key={b.body}
+                data-testid={`placement-${b.body.toLowerCase()}`}
+                className="bg-card border border-border rounded-xl p-6 space-y-3"
+              >
+                <h3 className="text-xl font-serif text-foreground">
+                  {reading.title}
+                  {b.retrograde && (
+                    <span
+                      className="ml-2 text-xs font-sans uppercase tracking-widest text-muted-foreground align-middle"
+                      title="Retrograde"
+                    >
+                      ℞
+                    </span>
+                  )}
+                </h3>
+                <p className="text-sm text-muted-foreground font-light leading-relaxed">
+                  {reading.intro}
+                </p>
+                <p className="text-sm text-foreground font-light leading-relaxed">
+                  {reading.signSentence}
+                </p>
+                {reading.houseSentence && (
+                  <p className="text-sm text-foreground font-light leading-relaxed">
+                    {reading.houseSentence}
+                  </p>
+                )}
+              </article>
+            );
+          })}
+        </div>
       </section>
 
       {/* Breakdown Panels */}

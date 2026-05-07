@@ -3,11 +3,13 @@ import {
   useRegenerateMyFoundation,
   getGetMyFoundationQueryKey,
 } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, RefreshCw, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
 export default function Foundation() {
+  const queryClient = useQueryClient();
   const { data: foundationEnv, isLoading, isError, error } = useGetMyFoundation({
     query: {
       queryKey: getGetMyFoundationQueryKey(),
@@ -16,7 +18,18 @@ export default function Foundation() {
     },
   });
 
-  const regenerate = useRegenerateMyFoundation();
+  // The POST returns the freshly-persisted envelope (status: "generating").
+  // Seed the GET cache with it so the page immediately switches to the
+  // "Synthesizing" view AND the refetchInterval polling kicks in. Without
+  // this, the cached "error" state stays put and Try Again silently appears
+  // to do nothing even though the server is regenerating in the background.
+  const regenerate = useRegenerateMyFoundation({
+    mutation: {
+      onSuccess: (data) => {
+        queryClient.setQueryData(getGetMyFoundationQueryKey(), data);
+      },
+    },
+  });
 
   if (isLoading) {
     return (

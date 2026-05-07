@@ -1,5 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import {
+  render as rtlRender,
+  screen,
+  type RenderResult,
+} from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+// Foundation calls useQueryClient() to seed the GET cache after a
+// successful regenerate POST, so the render needs a QueryClient in scope.
+function render(ui: React.ReactElement): RenderResult {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return rtlRender(
+    <QueryClientProvider client={client}>{ui}</QueryClientProvider>,
+  );
+}
 
 const state = vi.hoisted(() => ({
   foundation: undefined as unknown,

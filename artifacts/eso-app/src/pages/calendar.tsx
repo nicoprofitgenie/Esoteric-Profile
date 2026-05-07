@@ -409,13 +409,18 @@ export default function CalendarPage() {
     const inMonth =
       view === "week" ? true : date >= monthStart && date <= monthEnd;
 
+    // Mobile cells get a tighter min-height; desktop keeps the roomy
+    // 110px so detail badges can breathe.
+    const cellSizing =
+      "min-h-[88px] sm:min-h-[110px] p-1.5 sm:p-3";
+
     if (!day) {
       return (
         <div
           key={dateStr}
-          className={`relative min-h-[110px] p-2 border border-border/30 rounded-lg bg-background/30 ${inMonth ? "" : "opacity-30"}`}
+          className={`relative ${cellSizing} border border-border/30 rounded-lg bg-background/30 ${inMonth ? "" : "opacity-30"}`}
         >
-          <span className="text-xs text-muted-foreground">
+          <span className="text-[11px] sm:text-xs text-muted-foreground">
             {format(date, "d")}
           </span>
         </div>
@@ -427,7 +432,7 @@ export default function CalendarPage() {
         key={dateStr}
         onClick={() => setSelectedDay(dateStr)}
         className={`
-          relative min-h-[110px] p-3 border rounded-xl cursor-pointer
+          relative ${cellSizing} border rounded-xl cursor-pointer flex flex-col gap-1
           transition-all duration-300 hover:bg-card hover:border-primary/30 group
           ${day.mercuryRetrograde ? "overflow-hidden" : ""}
           ${inMonth ? "bg-card/40 border-border/50" : "bg-background/30 border-border/20 opacity-60"}
@@ -445,48 +450,52 @@ export default function CalendarPage() {
           />
         )}
 
-        <div className="flex justify-between items-start z-10 relative">
-          <div className="flex flex-col">
-            <span
-              className={`text-sm font-medium ${isToday ? "text-primary" : "text-foreground"}`}
-            >
-              {view === "week" ? format(date, "EEE d") : format(date, "d")}
-            </span>
-            <span className="text-[10px] text-muted-foreground tracking-widest uppercase mt-0.5">
-              {day.moonSign}
-            </span>
-          </div>
-
-          <div
-            className="flex items-center gap-1"
-            title={`${day.lunarPhase} (${day.illuminationPct}% lit)`}
+        {/* Header: date number + score chip on the right. */}
+        <div className="flex items-center justify-between gap-1 z-10 relative">
+          <span
+            className={`text-[11px] sm:text-sm font-medium leading-none ${isToday ? "text-primary" : "text-foreground"}`}
           >
-            <MoonGlyph angle={day.lunarPhaseAngle} size={16} />
-            <DirectionArrow direction={day.phaseDirection} />
-          </div>
-        </div>
-
-        {/* Phase name + illumination only in week view; month cells are too small. */}
-        {view === "week" && (
-          <div className="mt-1.5 z-10 relative text-[10px] leading-tight text-muted-foreground">
-            <div className="text-foreground/80 truncate" title={day.lunarPhase}>
-              {day.lunarPhase}
-            </div>
-            <div className="tabular-nums">{day.illuminationPct}% lit</div>
-          </div>
-        )}
-
-        <div className="absolute bottom-3 right-3 w-8 h-8 rounded-full border border-border flex items-center justify-center bg-background/50 backdrop-blur-sm z-10">
-          <span className="text-[10px] font-medium text-foreground">
+            {view === "week" ? format(date, "EEE d") : format(date, "d")}
+          </span>
+          <span
+            className="text-[9px] sm:text-[10px] font-medium tabular-nums text-foreground bg-background/60 border border-border rounded-full px-1.5 py-0.5 leading-none"
+            title={`Resonance ${day.dailyScore}`}
+          >
             {day.dailyScore}
           </span>
         </div>
 
-        <div className="absolute bottom-3 left-3 flex flex-wrap gap-1 z-10 max-w-[60%]">
+        {/* Moon row: glyph + direction + sign label, all flowing below the header. */}
+        <div
+          className="flex items-center gap-1 z-10 relative min-w-0"
+          title={`${day.lunarPhase} (${day.illuminationPct}% lit)`}
+        >
+          <MoonGlyph angle={day.lunarPhaseAngle} size={14} />
+          <DirectionArrow direction={day.phaseDirection} />
+          <span className="text-[8px] sm:text-[10px] text-muted-foreground tracking-widest uppercase truncate min-w-0">
+            {day.moonSign}
+          </span>
+        </div>
+
+        {/* Phase name only in week view; cells are too tight in month view. */}
+        {view === "week" && (
+          <div
+            className="z-10 relative text-[9px] sm:text-[10px] text-foreground/80 truncate"
+            title={day.lunarPhase}
+          >
+            {day.lunarPhase}{" "}
+            <span className="text-muted-foreground tabular-nums">
+              · {day.illuminationPct}%
+            </span>
+          </div>
+        )}
+
+        {/* Badge row pushed to the bottom of the cell with mt-auto. */}
+        <div className="mt-auto pt-1 flex flex-wrap gap-0.5 sm:gap-1 z-10 relative">
           {vitalityEnabled && <CellVitalityIcon window={day.vitalityWindow} />}
           {day.sacredWindows.length > 0 && (
             <div
-              className="w-5 h-5 rounded bg-primary/20 text-primary flex items-center justify-center text-[10px] font-bold"
+              className="w-4 h-4 sm:w-5 sm:h-5 rounded bg-primary/20 text-primary flex items-center justify-center text-[9px] sm:text-[10px] font-bold"
               title={`${day.sacredWindows.length} Sacred Windows`}
             >
               ★{day.sacredWindows.length}
@@ -494,42 +503,42 @@ export default function CalendarPage() {
           )}
           {day.eclipseWindow && (
             <div
-              className="w-5 h-5 rounded bg-purple-500/20 text-purple-400 flex items-center justify-center"
+              className="w-4 h-4 sm:w-5 sm:h-5 rounded bg-purple-500/20 text-purple-400 flex items-center justify-center"
               title="Eclipse Window"
             >
-              <Moon size={12} />
+              <Moon size={10} />
             </div>
           )}
           {/New Moon/i.test(day.lunarPhase) && (
             <div
-              className="w-5 h-5 rounded bg-slate-700/60 text-slate-200 flex items-center justify-center"
+              className="w-4 h-4 sm:w-5 sm:h-5 rounded bg-slate-700/60 text-slate-200 flex items-center justify-center"
               title="New Moon"
             >
-              <Moon size={12} />
+              <Moon size={10} />
             </div>
           )}
           {/Full Moon/i.test(day.lunarPhase) && (
             <div
-              className="w-5 h-5 rounded bg-amber-200/30 text-amber-100 flex items-center justify-center"
+              className="w-4 h-4 sm:w-5 sm:h-5 rounded bg-amber-200/30 text-amber-100 flex items-center justify-center"
               title="Full Moon"
             >
-              <Sun size={12} />
+              <Sun size={10} />
             </div>
           )}
           {day.birthEcho && (
             <div
-              className="w-5 h-5 rounded bg-emerald-500/20 text-emerald-400 flex items-center justify-center"
+              className="w-4 h-4 sm:w-5 sm:h-5 rounded bg-emerald-500/20 text-emerald-400 flex items-center justify-center"
               title={`Birth date echo: ${day.birthEcho}`}
             >
-              <RotateCcw size={11} />
+              <RotateCcw size={10} />
             </div>
           )}
           {day.compoundHarmonic && (
             <div
-              className="w-5 h-5 rounded bg-sky-500/20 text-sky-400 flex items-center justify-center"
+              className="w-4 h-4 sm:w-5 sm:h-5 rounded bg-sky-500/20 text-sky-400 flex items-center justify-center"
               title={`Compound harmonic: ${day.compoundHarmonic}`}
             >
-              <Hash size={11} />
+              <Hash size={10} />
             </div>
           )}
         </div>
@@ -850,14 +859,14 @@ export default function CalendarPage() {
         renderTableView()
       ) : (
         <div className="space-y-2">
-          <div className="grid grid-cols-7 gap-2 px-1 text-[10px] tracking-widest uppercase text-muted-foreground">
+          <div className="grid grid-cols-7 gap-1 sm:gap-2 px-1 text-[9px] sm:text-[10px] tracking-widest uppercase text-muted-foreground">
             {WEEKDAYS.map((d) => (
               <div key={d} className="text-center">
                 {d}
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-7 gap-2">
+          <div className="grid grid-cols-7 gap-1 sm:gap-2">
             {gridDates.map(renderCell)}
           </div>
         </div>
