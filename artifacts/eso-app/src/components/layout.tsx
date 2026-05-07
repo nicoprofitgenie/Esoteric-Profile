@@ -5,6 +5,8 @@ import {
   useGetMyProfile,
   useGetMyIsOperator,
   getGetMyIsOperatorQueryKey,
+  useGetMyFoundation,
+  getGetMyFoundationQueryKey,
 } from "@workspace/api-client-react";
 
 export default function Layout({ children }: { children: React.ReactNode }) {
@@ -22,6 +24,31 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     },
   });
   const isOperator = isOperatorEnv?.isOperator === true;
+
+  // Background prefetch: GET /me/foundation as soon as any signed-in,
+  // onboarded user lands on a protected page. The server's
+  // `ensureFoundation` kicks off generation in the background when the
+  // reading is missing, so by the time the user clicks the Foundation
+  // tab the work is already in flight (or done). Sharing the canonical
+  // query key means the Foundation page reads from this cache without
+  // re-fetching. We poll while the status is `generating` so the cache
+  // becomes `ready` automatically — no second wait when the tab opens.
+  // Skip on /foundation itself — that page mounts its own copy of this
+  // hook with the same key, and we don't want two observers driving the
+  // 4s poll timer.
+  const onFoundationPage =
+    location === "/foundation" || location.startsWith("/foundation/");
+  useGetMyFoundation({
+    query: {
+      queryKey: getGetMyFoundationQueryKey(),
+      enabled:
+        profileEnv?.profile?.onboardingCompleted === true && !onFoundationPage,
+      retry: false,
+      refetchOnWindowFocus: false,
+      refetchInterval: (query) =>
+        query.state.data?.status === "generating" ? 4000 : false,
+    },
+  });
 
   const navItems = [
     { href: "/today", label: "Today", icon: LayoutDashboard, testId: "nav-today" },
