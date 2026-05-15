@@ -124,7 +124,42 @@ describe("buildAscendantReading", () => {
     expect(r.guidanceSentence).toMatch(/^When you walk into a room,.*go deeper/);
   });
 
+  it("renders the exact shape for Ascendant in Aries", () => {
+    const r = buildAscendantReading("Aries")!;
+    expect(r).toEqual({
+      title: "Ascendant in Aries",
+      intro: "The mask you wear when you meet the world.",
+      signSentence:
+        "In Aries, you tend to come across as bold, direct, and quick to act.",
+      houseSentence: null,
+      guidanceSentence:
+        "When you walk into a room, act on the instinct before you talk yourself out of it.",
+    });
+    expect(r.guidanceSentence.startsWith("When you walk into a room,")).toBe(true);
+    expect(r.guidanceSentence.length).toBeGreaterThan(
+      "When you walk into a room,".length,
+    );
+  });
+
+  it("renders the exact shape for Ascendant in Pisces", () => {
+    const r = buildAscendantReading("Pisces")!;
+    expect(r).toEqual({
+      title: "Ascendant in Pisces",
+      intro: "The mask you wear when you meet the world.",
+      signSentence:
+        "In Pisces, you tend to come across as dreamy, empathetic, and porous to the world around you.",
+      houseSentence: null,
+      guidanceSentence:
+        "When you walk into a room, make space to feel everything, then come back to shore.",
+    });
+    expect(r.guidanceSentence.startsWith("When you walk into a room,")).toBe(true);
+    expect(r.guidanceSentence.length).toBeGreaterThan(
+      "When you walk into a room,".length,
+    );
+  });
+
   it("returns null for an unknown sign", () => {
     expect(buildAscendantReading("Ophiuchus")).toBeNull();
+    expect(buildAscendantReading("NotASign")).toBeNull();
   });
 });
